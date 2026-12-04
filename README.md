@@ -34,7 +34,7 @@ codebase:
 - [Tailwind CSS 4](https://tailwindcss.com) — utility classes with the
   `Soya / stone-ground warmth` theme in `src/styles/globals.css`.
 - shadcn/ui — added per-component as the dashboards land.
-- Node.js 22.12 or newer; CI and production builds use Node.js 24.
+- Node.js 22.23.4 or newer; CI and production builds use Node.js 24.
 
 ## Local dev
 
