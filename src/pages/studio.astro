@@ -1,0 +1,71 @@
+---
+import Base from "../layouts/Base.astro";
+
+const zh = Astro.locals.locale !== "en";
+const text = zh ? {
+  title: "Soya Studio", nodes: "我的 Moon", name: "节点名称", add: "获取配对码",
+  pairing: "将配对码粘贴到 Mac mini 的 Moon Studio。配对码十分钟内有效。",
+  select: "选择 Moon", revoke: "解除绑定", refresh: "刷新",
+  drafts: "草稿", new: "新建 Agent", slug: "Agent 名称", description: "用途",
+  prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",
+  publish: "发布到 Moon", published: "已发布", online: "在线", offline: "离线", pending: "待配对",
+  saved: "草稿已保存", deployed: "Agent 已发布", failed: "请求失败",
+  confirm: "解除绑定将撤销该 Moon 的远程入口。继续？",
+} : {
+  title: "Soya Studio", nodes: "My Moons", name: "Node name", add: "Generate a pairing code",
+  pairing: "Paste the pairing code into Moon Studio on your Mac mini. It expires in ten minutes.",
+  select: "Choose a Moon", revoke: "Disconnect", refresh: "Refresh",
+  drafts: "Drafts", new: "New agent", slug: "Agent name", description: "Description",
+  prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Preview",
+  publish: "Publish to Moon", published: "Published", online: "Online", offline: "Offline", pending: "Awaiting pairing",
+  saved: "Draft saved", deployed: "Agent published", failed: "Request failed",
+  confirm: "Disconnect this Moon and revoke remote access?",
+};
+---
+<Base title={text.title} description={text.nodes} noindex>
+  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="mx-auto grid max-w-5xl gap-6 py-12">
+    <h1 class="text-4xl font-bold">{text.title}</h1>
+    <p id="moon-message" role="status" class="min-h-6 text-sm text-soya-ink/80"></p>
+    <section class="grid gap-4 rounded-xl border border-soya-ink/15 p-5">
+      <h2 class="text-xl font-semibold">{text.nodes}</h2>
+      <form id="moon-pair" class="flex flex-wrap items-end gap-3">
+        <label class="grid gap-2 text-sm">{text.name}
+          <input name="label" class="rounded border border-soya-ink/30 bg-white px-3 py-2" required maxlength="60" placeholder="Mac mini" />
+        </label>
+        <button class="rounded bg-soya-ink px-4 py-2 text-soya-paper">{text.add}</button>
+      </form>
+      <div id="moon-code-box" hidden>
+        <p class="text-sm">{text.pairing}</p>
+        <output id="moon-code" class="mt-2 block select-all font-mono"></output>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <select id="moon-node" aria-label={text.select} class="rounded border border-soya-ink/30 bg-white px-3 py-2">
+          <option value="">{text.select}</option>
+        </select>
+        <button id="moon-refresh" class="rounded border border-soya-ink/30 px-3 py-2">{text.refresh}</button>
+        <button id="moon-revoke" class="rounded border border-soya-ink/30 px-3 py-2" disabled>{text.revoke}</button>
+      </div>
+    </section>
+    <section id="moon-agents" class="rounded-xl border border-soya-ink/15 p-5" hidden>
+      <label class="grid gap-2 text-sm">{text.drafts}
+        <select id="moon-drafts" class="rounded border border-soya-ink/30 bg-white px-3 py-2"><option value="">{text.new}</option></select>
+      </label>
+      <form id="moon-editor" class="mt-5 grid gap-4">
+        <label class="grid gap-2 text-sm">{text.slug}<input name="name" required maxlength="48" pattern="[a-z0-9][a-z0-9-]*" class="rounded border border-soya-ink/30 bg-white px-3 py-2" /></label>
+        <label class="grid gap-2 text-sm">{text.description}<input name="description" required maxlength="500" class="rounded border border-soya-ink/30 bg-white px-3 py-2" /></label>
+        <label class="grid gap-2 text-sm">{text.prompt}<textarea name="prompt" rows="7" required class="rounded border border-soya-ink/30 bg-white px-3 py-2"></textarea></label>
+        <label class="grid gap-2 text-sm">{text.test}<textarea name="message" rows="2" class="rounded border border-soya-ink/30 bg-white px-3 py-2"></textarea></label>
+        <div class="flex flex-wrap gap-2">
+          <button name="action" value="save" class="rounded border border-soya-ink/30 px-3 py-2">{text.save}</button>
+          <button name="action" value="preview" class="rounded border border-soya-ink/30 px-3 py-2">{text.preview}</button>
+          <button name="action" value="publish" class="rounded bg-soya-ink px-4 py-2 text-soya-paper">{text.publish}</button>
+        </div>
+      </form>
+      <pre id="moon-answer" class="mt-4 whitespace-pre-wrap break-words rounded bg-soya-tofu p-3" hidden></pre>
+      <h2 class="mt-6 text-lg font-semibold">{text.published}</h2>
+      <ul id="moon-published" class="mt-2 grid gap-1 text-sm"></ul>
+    </section>
+  </section>
+</Base>
+
+<script src="../lib/moon-studio-client.ts"></script>

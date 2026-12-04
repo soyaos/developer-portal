@@ -16,6 +16,7 @@ const PROTECTED_PATHS = new Set([
   "/playground",
   "/usage",
   "/webhook-debugger",
+  "/studio",
 ]);
 
 const USER_PAGE_PATHS = new Set([
@@ -80,6 +81,7 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
       stagingHost ||
       (hostname === "api.soyaos.ai" && !DISCOVERY_PATHS.has(rawPathname)) ||
       rawPathname.startsWith("/auth/") ||
+      rawPathname.startsWith("/moon/") ||
       rawPathname.startsWith("/control/") ||
       rawPathname.startsWith("/v1/")
     ) {
@@ -114,6 +116,7 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   }
 
   const bypassLocale =
+    rawPathname.startsWith("/moon/") ||
     hostname === "api.soyaos.ai" ||
     rawPathname.startsWith("/auth/") ||
     rawPathname.startsWith("/control/") ||

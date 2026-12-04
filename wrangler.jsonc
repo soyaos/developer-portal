@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "soyaos-developer-portal",
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-08-20",
   "workers_dev": false,
   "preview_urls": false,
@@ -90,7 +90,39 @@
           "enabled": true,
           "head_sampling_rate": 1
         }
-      }
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "MOON_RELAY",
+            "class_name": "MoonRelay"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "moon-v1",
+          "new_sqlite_classes": [
+            "MoonRelay"
+          ]
+        }
+      ]
     }
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MOON_RELAY",
+        "class_name": "MoonRelay"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "moon-v1",
+      "new_sqlite_classes": [
+        "MoonRelay"
+      ]
+    }
+  ]
 }
