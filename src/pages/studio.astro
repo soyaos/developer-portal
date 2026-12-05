@@ -1,71 +1,135 @@
 ---
 import Base from "../layouts/Base.astro";
 
-const zh = Astro.locals.locale !== "en";
-const text = zh ? {
-  title: "Soya Studio", nodes: "我的 Moon", name: "节点名称", add: "获取配对码",
-  pairing: "将配对码粘贴到 Mac mini 的 Moon Studio。配对码十分钟内有效。",
-  select: "选择 Moon", revoke: "解除绑定", refresh: "刷新",
-  drafts: "草稿", new: "新建 Agent", slug: "Agent 名称", description: "用途",
+const { locale } = Astro.locals;
+const text = locale !== "en" ? {
+  agents: "Agent", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
+  chooseDraft: "选择草稿", new: "新建 Agent", slug: "Agent 标识", description: "用途",
   prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",
-  publish: "发布到 Moon", published: "已发布", online: "在线", offline: "离线", pending: "待配对",
-  saved: "草稿已保存", deployed: "Agent 已发布", failed: "请求失败",
-  confirm: "解除绑定将撤销该 Moon 的远程入口。继续？",
+  publish: "发布到 Moon", select: "选择目标 Moon", online: "在线", offline: "离线", pending: "待配对",
+  saved: "草稿已保存", deployed: "Agent 已发布", failed: "请求失败", loaded: "草稿已载入，保存后会同步到工作区。",
+  importFile: "导入 .spk", importInfo: "支持单提示词 SoyaPack v0 Agent。", loadMoon: "读取 Moon 草稿",
+  addNode: "添加自托管节点", name: "节点名称", add: "获取配对码", refresh: "刷新节点",
+  pairing: "在待绑定节点的本机 Studio 输入配对码。配对码十分钟内有效。",
+  guide: "Mac mini 安装指南", local: "打开本机 Studio", revoke: "解除绑定",
+  confirm: "解除绑定将撤销该 Moon 的远程入口。继续？", download: "下载 .spk",
+  noRuns: "还没有试跑记录。", noPublications: "还没有通过 Cloud Studio 发布的版本。", noNodes: "还没有添加 Moon 节点。",
+  passed: "成功", failedRun: "失败", selectOnline: "试跑和发布需要选择在线的 Moon。试跑还需要在该节点配置模型。",
+  noMoonDrafts: "这个 Moon 没有草稿。", replaceDraft: "工作区已有同名草稿。保存会覆盖现有内容。继续？",
+  emptySample: "请输入用于试跑的测试输入。",
+  installed: "查看节点已发布的 Agent", noInstalled: "该节点还没有已发布的 Agent。",
 } : {
-  title: "Soya Studio", nodes: "My Moons", name: "Node name", add: "Generate a pairing code",
-  pairing: "Paste the pairing code into Moon Studio on your Mac mini. It expires in ten minutes.",
-  select: "Choose a Moon", revoke: "Disconnect", refresh: "Refresh",
-  drafts: "Drafts", new: "New agent", slug: "Agent name", description: "Description",
-  prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Preview",
-  publish: "Publish to Moon", published: "Published", online: "Online", offline: "Offline", pending: "Awaiting pairing",
-  saved: "Draft saved", deployed: "Agent published", failed: "Request failed",
-  confirm: "Disconnect this Moon and revoke remote access?",
+  agents: "Agents", runs: "Run history", published: "Releases", nodes: "Moon nodes",
+  chooseDraft: "Choose draft", new: "New agent", slug: "Agent ID", description: "Description",
+  prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Run preview",
+  publish: "Publish to Moon", select: "Choose target Moon", online: "Online", offline: "Offline", pending: "Awaiting pairing",
+  saved: "Draft saved", deployed: "Agent published", failed: "Request failed", loaded: "Draft loaded. Save it to add it to your workspace.",
+  importFile: "Import .spk", importInfo: "Supports single-prompt SoyaPack v0 agents.", loadMoon: "Load Moon drafts",
+  addNode: "Add a self-hosted node", name: "Node name", add: "Generate pairing code", refresh: "Refresh nodes",
+  pairing: "Enter this code in the local Studio on the node you want to connect. It expires in ten minutes.",
+  guide: "Mac mini setup guide", local: "Open local Studio", revoke: "Disconnect",
+  confirm: "Disconnect this Moon and revoke remote access?", download: "Download .spk",
+  noRuns: "No runs yet.", noPublications: "No releases published through Cloud Studio yet.", noNodes: "No Moon nodes connected yet.",
+  passed: "Succeeded", failedRun: "Failed", selectOnline: "Select an online Moon to run or publish. Previews require a model configured on that node.",
+  noMoonDrafts: "This Moon has no drafts.", replaceDraft: "A draft already uses this ID. Saving will replace it. Continue?",
+  emptySample: "Enter a test message to run a preview.",
+  installed: "View agents on this node", noInstalled: "No agents are published on this node.",
 };
+const links = [
+  { id: "agents", label: text.agents },
+  { id: "runs", label: text.runs },
+  { id: "releases", label: text.published },
+  { id: "nodes", label: text.nodes },
+];
+const field = "w-full rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
+const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50";
+const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
 ---
-<Base title={text.title} description={text.nodes} noindex>
-  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="mx-auto grid max-w-5xl gap-6 py-12">
-    <h1 class="text-4xl font-bold">{text.title}</h1>
-    <p id="moon-message" role="status" class="min-h-6 text-sm text-soya-ink/80"></p>
-    <section class="grid gap-4 rounded-xl border border-soya-ink/15 p-5">
-      <h2 class="text-xl font-semibold">{text.nodes}</h2>
-      <form id="moon-pair" class="flex flex-wrap items-end gap-3">
-        <label class="grid gap-2 text-sm">{text.name}
-          <input name="label" class="rounded border border-soya-ink/30 bg-white px-3 py-2" required maxlength="60" placeholder="Mac mini" />
-        </label>
-        <button class="rounded bg-soya-ink px-4 py-2 text-soya-paper">{text.add}</button>
-      </form>
-      <div id="moon-code-box" hidden>
-        <p class="text-sm">{text.pairing}</p>
-        <output id="moon-code" class="mt-2 block select-all font-mono"></output>
-      </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <select id="moon-node" aria-label={text.select} class="rounded border border-soya-ink/30 bg-white px-3 py-2">
-          <option value="">{text.select}</option>
-        </select>
-        <button id="moon-refresh" class="rounded border border-soya-ink/30 px-3 py-2">{text.refresh}</button>
-        <button id="moon-revoke" class="rounded border border-soya-ink/30 px-3 py-2" disabled>{text.revoke}</button>
+<Base title="Soya Studio" description={text.agents} noindex>
+  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="mx-auto grid max-w-6xl gap-5 py-10 md:py-14">
+    <h1 class="text-4xl font-bold tracking-tight md:text-5xl">Soya Studio</h1>
+    <nav aria-label="Soya Studio" class="flex flex-wrap gap-2 border-b border-soya-ink/15 pb-3">
+      {links.map(({ id, label }) => <a class="studio-nav rounded-lg px-4 py-2 text-sm font-semibold" href={'#' + id} data-panel={id}>{label}</a>)}
+    </nav>
+    <p id="moon-message" role="status" class="min-h-5 text-sm text-soya-ink/80"></p>
+
+    <section data-studio-panel="agents">
+      <div class="grid items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <aside class="grid gap-3 rounded-xl border border-soya-ink/15 p-4">
+          <h2 class="font-semibold">{text.agents}</h2>
+          <label class="grid gap-1 text-sm">{text.chooseDraft}
+            <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
+          </label>
+          <label class="grid gap-1 text-sm">{text.importFile}
+            <input id="studio-import" type="file" accept=".spk,application/gzip" class="max-w-full text-sm" />
+          </label>
+          <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
+          <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
+          <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
+        </aside>
+        <form id="moon-editor" class="grid gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
+          <div class="grid gap-4 md:grid-cols-2">
+            <label class="grid gap-2 text-sm font-semibold">{text.slug}
+              <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
+            </label>
+            <label class="grid gap-2 text-sm font-semibold">{text.description}
+              <input name="description" required maxlength="500" class={field}/>
+            </label>
+          </div>
+          <label class="grid gap-2 text-sm font-semibold">{text.prompt}<textarea name="prompt" rows="8" required maxlength="24576" class={field}></textarea></label>
+          <label class="grid gap-2 text-sm font-semibold">{text.test}<textarea name="sample" rows="3" maxlength="8192" class={field}></textarea></label>
+          <div class="flex flex-wrap gap-2">
+            <button name="action" value="save" class={primary}>{text.save}</button>
+            <button name="action" id="studio-preview" value="preview" class={button} disabled>{text.preview}</button>
+            <button name="action" id="studio-publish" value="publish" class={button} disabled>{text.publish}</button>
+          </div>
+          <div class="grid gap-2 border-t border-soya-ink/15 pt-4 text-sm">
+            <label class="grid gap-2 font-semibold">{text.select}
+              <select id="moon-target" class={field}><option value="">{text.select}</option></select>
+            </label>
+            <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
+          </div>
+          <pre id="moon-answer" aria-live="polite" class="whitespace-pre-wrap break-words rounded-lg bg-soya-tofu p-4 text-sm" hidden></pre>
+        </form>
       </div>
     </section>
-    <section id="moon-agents" class="rounded-xl border border-soya-ink/15 p-5" hidden>
-      <label class="grid gap-2 text-sm">{text.drafts}
-        <select id="moon-drafts" class="rounded border border-soya-ink/30 bg-white px-3 py-2"><option value="">{text.new}</option></select>
-      </label>
-      <form id="moon-editor" class="mt-5 grid gap-4">
-        <label class="grid gap-2 text-sm">{text.slug}<input name="name" required maxlength="48" pattern="[a-z0-9][a-z0-9-]*" class="rounded border border-soya-ink/30 bg-white px-3 py-2" /></label>
-        <label class="grid gap-2 text-sm">{text.description}<input name="description" required maxlength="500" class="rounded border border-soya-ink/30 bg-white px-3 py-2" /></label>
-        <label class="grid gap-2 text-sm">{text.prompt}<textarea name="prompt" rows="7" required class="rounded border border-soya-ink/30 bg-white px-3 py-2"></textarea></label>
-        <label class="grid gap-2 text-sm">{text.test}<textarea name="message" rows="2" class="rounded border border-soya-ink/30 bg-white px-3 py-2"></textarea></label>
-        <div class="flex flex-wrap gap-2">
-          <button name="action" value="save" class="rounded border border-soya-ink/30 px-3 py-2">{text.save}</button>
-          <button name="action" value="preview" class="rounded border border-soya-ink/30 px-3 py-2">{text.preview}</button>
-          <button name="action" value="publish" class="rounded bg-soya-ink px-4 py-2 text-soya-paper">{text.publish}</button>
+    <section data-studio-panel="runs" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+      <h2 class="text-xl font-semibold">{text.runs}</h2>
+      <ul id="studio-runs" class="mt-4 grid gap-3 text-sm"><li>{text.noRuns}</li></ul>
+    </section>
+    <section data-studio-panel="releases" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+      <h2 class="text-xl font-semibold">{text.published}</h2>
+      <ul id="moon-published" class="mt-4 grid gap-3 text-sm"><li>{text.noPublications}</li></ul>
+    </section>
+    <section data-studio-panel="nodes" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xl font-semibold">{text.nodes}</h2>
+        <button id="moon-refresh" type="button" class={button}>{text.refresh}</button>
+      </div>
+      <ul id="moon-nodes" class="my-4 grid gap-3 text-sm"><li>{text.noNodes}</li></ul>
+      <details class="rounded-lg border border-soya-ink/15 p-4">
+        <summary class="cursor-pointer font-semibold">{text.addNode}</summary>
+        <div class="my-4 flex flex-wrap gap-4 text-sm">
+          <a class="underline" href={`https://soyaos.ai/${locale}/docs/self-host-moon-mac-mini`} target="_blank" rel="noopener noreferrer">{text.guide}</a>
+          <a class="underline" href="http://127.0.0.1:7474/" target="_blank" rel="noopener noreferrer">{text.local}</a>
         </div>
-      </form>
-      <pre id="moon-answer" class="mt-4 whitespace-pre-wrap break-words rounded bg-soya-tofu p-3" hidden></pre>
-      <h2 class="mt-6 text-lg font-semibold">{text.published}</h2>
-      <ul id="moon-published" class="mt-2 grid gap-1 text-sm"></ul>
+        <form id="moon-pair" class="flex flex-wrap items-end gap-3">
+          <label class="grid gap-2 text-sm">{text.name}
+            <input name="label" class={field} required maxlength="60" placeholder="Mac mini"/>
+          </label>
+          <button class={primary}>{text.add}</button>
+        </form>
+        <div id="moon-code-box" class="mt-4 rounded-lg bg-soya-tofu p-4 text-sm" hidden>
+          <p>{text.pairing}</p>
+          <output id="moon-code" class="mt-2 block select-all font-mono"></output>
+        </div>
+      </details>
     </section>
   </section>
 </Base>
+
+<style>
+  .studio-nav:hover, .studio-nav[aria-current="location"] { background: var(--color-soya-tofu); }
+</style>
 
 <script src="../lib/moon-studio-client.ts"></script>

@@ -39,3 +39,48 @@ it("pairs once, relays a Studio command only for the owner, and revokes remote a
   expect((await post("revoke", {id})).status).toBe(204);
   expect((await post("pull", null, owner, token)).status).toBe(401);
 });
+
+it("saves Cloud Studio drafts without a Moon and keeps each account's workspace private", async () => {
+  const draft = {name: "cloud-draft", description: "Research", prompt: "Explain the topic."};
+  expect((await post("save-draft", {draft, sample: "First sample"})).status).toBe(200);
+  const updated = await post("save-draft", {draft, sample: "Second sample"});
+  expect(await updated.json()).toEqual({...draft, sample: "Second sample"});
+  expect(await (await post("workspace", {})).json()).toMatchObject({
+    drafts: expect.arrayContaining([{...draft, sample: "Second sample"}]),
+  });
+  expect(await (await post("workspace", {}, other)).json()).toEqual({drafts: [], runs: [], publications: []});
+  expect((await post("import-pack", {pack: btoa("invalid")})).status).toBe(400);
+});
+
+it("records preview results and publishes a downloadable SoyaPack only for the Moon owner", async () => {
+  const { code, id } = await (await post("create", {label: "Studio workshop"})).json() as {code: string; id: string};
+  const { token } = await (await post("pair", {code})).json() as {token: string};
+  const draft = {name: "studio-agent", description: "研究助手", prompt: "请总结主要发现。"};
+  const preview = post("command", {id, action: "preview", body: {draft, message: "介绍 Moon"}});
+  let command = await (await post("pull", {}, owner, token)).json() as {id: string; action: string};
+  expect(command.action).toBe("preview");
+  expect((await post("result", {id: command.id, status: 200, body: {content: "Moon is ready."}}, owner, token)).status).toBe(204);
+  expect((await preview).status).toBe(200);
+
+  const digest = "a".repeat(64);
+  for (let retry = 0; retry < 2; retry++) {
+    const published = post("command", {id, action: "publish", body: draft});
+    command = await (await post("pull", {}, owner, token)).json() as {id: string; action: string};
+    expect(command.action).toBe("publish");
+    expect((await post("result", {id: command.id, status: 200, body: {...draft, digest}}, owner, token)).status).toBe(204);
+    expect((await published).status).toBe(200);
+  }
+
+  const data = await (await post("workspace", {})).json() as {runs: unknown[]; publications: {id: string}[]};
+  expect(data.runs).toEqual(expect.arrayContaining([expect.objectContaining({
+    name: draft.name, node_label: "Studio workshop", sample: "介绍 Moon", output: "Moon is ready.", status: 200,
+  })]));
+  expect(data.publications.filter((publication) => (publication as {digest?: string}).digest === digest)).toHaveLength(1);
+  const publication = data.publications.find((item) => (item as {digest?: string}).digest === digest)!;
+  expect((await post("download-pack", {id: publication.id}, other)).status).toBe(404);
+  const download = await post("download-pack", {id: publication.id});
+  expect(download.headers.get("content-disposition")).toBe('attachment; filename="studio-agent.spk"');
+  const pack = btoa(String.fromCharCode(...new Uint8Array(await download.arrayBuffer())));
+  expect(await (await post("import-pack", {pack})).json()).toEqual(draft);
+  await post("revoke", {id});
+});

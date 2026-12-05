@@ -2,11 +2,14 @@ import type { APIContext, APIRoute } from "astro";
 import { json } from "../../../lib/control-route";
 import type { MoonAction } from "../../../lib/moon-relay";
 import { runtimeEnv } from "../../../lib/runtime-env";
+import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
 const validID = /^[a-f0-9-]{36}$/;
 const validCode = /^[a-f0-9]{32}$/;
 const validToken = /^[a-f0-9]{64}$/;
+const encoder = new TextEncoder();
+const validSample = (value: unknown): value is string => typeof value === "string" && encoder.encode(value).length <= 8192;
 
 class MoonRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -110,6 +113,47 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     if (!locals.user) return fail(401, "Sign in to Cloud Studio.");
     if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
     const owner = "github:" + locals.user.githubId;
+    if (op === "workspace") {
+      const [drafts, runs, publications] = await db.batch([
+        db.prepare("SELECT name,description,prompt,sample FROM studio_drafts WHERE owner_id=? ORDER BY updated_at DESC").bind(owner),
+        db.prepare(`SELECT id,name,node_label,sample,output,status,duration_ms,created_at
+          FROM studio_runs WHERE owner_id=? ORDER BY created_at DESC LIMIT 20`).bind(owner),
+        db.prepare(`SELECT id,name,node_label,digest,created_at
+          FROM studio_publications WHERE owner_id=? ORDER BY created_at DESC LIMIT 100`).bind(owner),
+      ]);
+      return json({ drafts: drafts.results, runs: runs.results, publications: publications.results });
+    }
+    if (op === "save-draft") {
+      const { draft: input, sample } = await readJSON(request, 224 << 10);
+      const draft = readStudioDraft(input);
+      if (!draft || !validSample(sample)) return fail(400, "Enter a valid draft and a test message of up to 8 KiB.");
+      const saved = await db.prepare(`INSERT INTO studio_drafts(owner_id,name,description,prompt,sample,updated_at)
+        SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM studio_drafts WHERE owner_id=? AND name=?)
+          OR (SELECT count(*) FROM studio_drafts WHERE owner_id=?) < 100
+        ON CONFLICT(owner_id,name) DO UPDATE SET description=excluded.description,prompt=excluded.prompt,
+          sample=excluded.sample,updated_at=excluded.updated_at
+        RETURNING name`).bind(owner, draft.name, draft.description, draft.prompt, sample, now, owner, draft.name, owner).first();
+      if (!saved) return fail(409, "The workspace can hold up to 100 drafts.");
+      return json({ ...draft, sample });
+    }
+    if (op === "import-pack") {
+      const { pack } = await readJSON(request, 132 << 10);
+      if (typeof pack !== "string") return fail(400, "Select a SoyaPack file.");
+      try { return json(await importStudioPack(pack)); }
+      catch { return fail(400, "Choose a valid single-prompt SoyaPack v0 agent under 96 KiB."); }
+    }
+    if (op === "download-pack") {
+      const { id } = await readJSON(request, 1024);
+      if (typeof id !== "string" || !validID.test(id)) return fail(400, "Invalid publication ID.");
+      const draft = await db.prepare("SELECT name,description,prompt FROM studio_publications WHERE id=? AND owner_id=?")
+        .bind(id, owner).first<StudioDraft>();
+      if (!draft) return fail(404, "Publication not found.");
+      return new Response(exportStudioPack(draft), { headers: {
+        "content-type": "application/gzip",
+        "content-disposition": `attachment; filename="${draft.name}.spk"`,
+        "cache-control": "private, no-store",
+      } });
+    }
     if (op === "nodes") {
       const nodes = await db.prepare(`SELECT id, label, token_hash IS NOT NULL AS paired, last_seen_at
         FROM moon_nodes WHERE owner_id=? AND (token_hash IS NOT NULL OR pair_expires_at>?) ORDER BY label`)
@@ -133,10 +177,10 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       return json({ id: created.id, code }, { status: 201 });
     }
     if (op !== "revoke" && op !== "command") return fail(404, "Unknown Moon operation.");
-    const { id, action, body } = await readJSON(request, 48 << 10);
+    const { id, action, body } = await readJSON(request, 224 << 10);
     if (typeof id !== "string" || !validID.test(id)) return fail(400, "Invalid Moon ID.");
-    const node = await db.prepare("SELECT id, token_hash, last_seen_at FROM moon_nodes WHERE id=? AND owner_id=?")
-      .bind(id, owner).first<{ id: string; token_hash: string | null; last_seen_at: number | null }>();
+    const node = await db.prepare("SELECT id, label, token_hash, last_seen_at FROM moon_nodes WHERE id=? AND owner_id=?")
+      .bind(id, owner).first<{ id: string; label: string; token_hash: string | null; last_seen_at: number | null }>();
     if (!node) return fail(404, "Moon not found.");
     const stub = relay.getByName(node.id);
     if (op === "revoke") {
@@ -146,9 +190,44 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     }
     if (!node.token_hash || !node.last_seen_at || node.last_seen_at <= now - 65_000) return fail(503, "Moon is offline.");
     if (typeof action !== "string" || !actions.includes(action as MoonAction)) return fail(400, "Unsupported Studio action.");
-    const result = await stub.dispatch(action as MoonAction, JSON.stringify(body ?? null));
+    let draft: StudioDraft | null = null;
+    let sample: string | undefined;
+    let payload = body;
+    if (action === "preview") {
+      const input = body as { draft?: unknown; message?: unknown } | null | undefined;
+      draft = readStudioDraft(input?.draft);
+      if (!draft || !validSample(input?.message) || !input.message.trim()) return fail(400, "Enter a valid draft and test message.");
+      sample = input.message;
+      payload = { draft, message: sample };
+    }
+    if (action === "publish") {
+      draft = readStudioDraft(body);
+      if (!draft) return fail(400, "Enter a valid draft.");
+      payload = draft;
+    }
+    const serialized = JSON.stringify(payload ?? null);
+    if (encoder.encode(serialized).length > 48 << 10) return fail(413, "This request is too large for Moon.");
+    const result = await stub.dispatch(action as MoonAction, serialized);
     if (result.status === 204 || result.status === 205 || result.status === 304) return fail(502, "Unexpected Moon response.");
-    return json(JSON.parse(result.body), {status: result.status});
+    const response = JSON.parse(result.body);
+    if (draft && sample !== undefined) {
+      const output = result.status < 300 ? response?.content : response?.error;
+      await db.batch([
+        db.prepare(`INSERT INTO studio_runs(id,owner_id,name,node_label,sample,output,status,duration_ms,created_at)
+          VALUES (?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), owner, draft.name, node.label, sample,
+          typeof output === "string" ? output.slice(0, 12000) : "", result.status, Date.now() - now, Date.now()),
+        db.prepare(`DELETE FROM studio_runs WHERE owner_id=? AND id IN (
+          SELECT id FROM studio_runs WHERE owner_id=? ORDER BY created_at DESC LIMIT -1 OFFSET 20)`).bind(owner, owner),
+      ]);
+    }
+    if (draft && action === "publish" && result.status < 300) {
+      const digest = response?.digest;
+      if (typeof digest !== "string" || !validToken.test(digest)) return fail(502, "Moon did not return a publication digest.");
+      await db.prepare(`INSERT INTO studio_publications(id,owner_id,node_id,node_label,name,description,prompt,digest,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,node_id,name,digest) DO NOTHING`)
+        .bind(crypto.randomUUID(), owner, node.id, node.label, draft.name, draft.description, draft.prompt, digest, Date.now()).run();
+    }
+    return json(response, {status: result.status});
   } catch (error) {
     if (error instanceof MoonRequestError) return json({error: error.message}, {status: error.status});
     console.error("Moon request failed", error instanceof Error ? error.name : "Unknown");
