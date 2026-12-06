@@ -1,11 +1,13 @@
 ---
 import Base from "../layouts/Base.astro";
 import WorkspaceNav from "../components/WorkspaceNav.astro";
+import { studioExamples } from "../lib/studio-examples";
 
 const { locale } = Astro.locals;
 const text = locale === "zh-hant" ? {
   agents: "Agent", runs: "試跑記錄", published: "發佈版本", nodes: "Moon 節點",
   chooseDraft: "選擇草稿", new: "新增 Agent", slug: "Agent 識別碼", description: "用途",
+  examples: "範例 Agent", discardEdits: "要放棄目前尚未儲存的修改並載入範例嗎？",
   prompt: "系統提示詞", test: "測試輸入", save: "儲存草稿", preview: "試跑",
   publish: "發佈至 Moon", select: "選擇目標 Moon", online: "在線", offline: "離線", pending: "等待配對",
   saved: "草稿已儲存", deployed: "Agent 已發佈", failed: "請求失敗", loaded: "草稿已載入，儲存後會同步至工作區。",
@@ -22,6 +24,7 @@ const text = locale === "zh-hant" ? {
 } : locale === "zh" ? {
   agents: "Agent", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
   chooseDraft: "选择草稿", new: "新建 Agent", slug: "Agent 标识", description: "用途",
+  examples: "示例 Agent", discardEdits: "要放弃当前未保存的修改并载入示例吗？",
   prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",
   publish: "发布到 Moon", select: "选择目标 Moon", online: "在线", offline: "离线", pending: "待配对",
   saved: "草稿已保存", deployed: "Agent 已发布", failed: "请求失败", loaded: "草稿已载入，保存后会同步到工作区。",
@@ -38,6 +41,7 @@ const text = locale === "zh-hant" ? {
 } : {
   agents: "Agents", runs: "Run history", published: "Releases", nodes: "Moon nodes",
   chooseDraft: "Choose draft", new: "New agent", slug: "Agent ID", description: "Description",
+  examples: "Example agents", discardEdits: "Discard the current unsaved changes and load the example?",
   prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Run preview",
   publish: "Publish to Moon", select: "Choose target Moon", online: "Online", offline: "Offline", pending: "Awaiting pairing",
   saved: "Draft saved", deployed: "Agent published", failed: "Request failed", loaded: "Draft loaded. Save it to add it to your workspace.",
@@ -61,6 +65,7 @@ const links = [
 const field = "w-full min-w-0 rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
 const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
+const examples = studioExamples[locale];
 ---
 <Base title="Soya Studio" description={text.agents} noindex>
   <section id="moon-workspace" data-copy={JSON.stringify(text)} class="grid gap-6">
@@ -90,6 +95,16 @@ const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper 
       <div class="min-w-0">
         <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden"></p>
         <section data-studio-panel="agents">
+          <fieldset id="studio-examples" data-examples={JSON.stringify(examples)}
+            class="mb-5 min-w-0 rounded-xl border border-soya-ink/15 px-4 pb-4">
+            <legend class="px-1 text-sm font-semibold">{text.examples}</legend>
+            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+              {examples.map((example) => (
+                <button type="button" value={example.name}
+                  class={button + " text-sm hover:bg-soya-accent/15"}>{example.title}</button>
+              ))}
+            </div>
+          </fieldset>
           <form id="moon-editor" class="grid grid-cols-1 gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
             <div class="grid gap-4 md:grid-cols-2">
               <label class="grid gap-2 text-sm font-semibold">{text.slug}

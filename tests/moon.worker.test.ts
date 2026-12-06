@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { handleMoonOperation } from "../src/pages/moon/v1/[operation]";
 import { createSession } from "../src/lib/session";
+import { studioExamples } from "../src/lib/studio-examples";
 
 const origin = "https://developer.soyaos.ai";
 const owner = createSession({id: 3101, login: "moon-owner", name: null, avatarUrl: null}, Date.now());
@@ -55,17 +56,20 @@ it("saves Cloud Studio drafts without a Moon and keeps each account's workspace 
 it("records preview results and publishes a downloadable SoyaPack only for the Moon owner", async () => {
   const { code, id } = await (await post("create", {label: "Studio workshop"})).json() as {code: string; id: string};
   const { token } = await (await post("pair", {code})).json() as {token: string};
-  const draft = {name: "studio-agent", description: "研究助手", prompt: "请总结主要发现。"};
-  const preview = post("command", {id, action: "preview", body: {draft, message: "介绍 Moon"}});
-  let command = await (await post("pull", {}, owner, token)).json() as {id: string; action: string};
+  const {name, description, prompt, sample} = studioExamples.zh[1];
+  const draft = {name, description, prompt};
+  const content = '{"items":[{"task":"更新帮助中心","owner":"陈宁","due":null}]}';
+  const preview = post("command", {id, action: "preview", body: {draft, message: sample}});
+  let command = await (await post("pull", {}, owner, token)).json() as {id: string; action: string; body: unknown};
   expect(command.action).toBe("preview");
-  expect((await post("result", {id: command.id, status: 200, body: {content: "Moon is ready."}}, owner, token)).status).toBe(204);
+  expect(command.body).toEqual({draft, message: sample});
+  expect((await post("result", {id: command.id, status: 200, body: {content}}, owner, token)).status).toBe(204);
   expect((await preview).status).toBe(200);
 
   const digest = "a".repeat(64);
   for (let retry = 0; retry < 2; retry++) {
     const published = post("command", {id, action: "publish", body: draft});
-    command = await (await post("pull", {}, owner, token)).json() as {id: string; action: string};
+    command = await (await post("pull", {}, owner, token)).json() as typeof command;
     expect(command.action).toBe("publish");
     expect((await post("result", {id: command.id, status: 200, body: {...draft, digest}}, owner, token)).status).toBe(204);
     expect((await published).status).toBe(200);
@@ -73,13 +77,13 @@ it("records preview results and publishes a downloadable SoyaPack only for the M
 
   const data = await (await post("workspace", {})).json() as {runs: unknown[]; publications: {id: string}[]};
   expect(data.runs).toEqual(expect.arrayContaining([expect.objectContaining({
-    name: draft.name, node_label: "Studio workshop", sample: "介绍 Moon", output: "Moon is ready.", status: 200,
+    name: draft.name, node_label: "Studio workshop", sample, output: content, status: 200,
   })]));
   expect(data.publications.filter((publication) => (publication as {digest?: string}).digest === digest)).toHaveLength(1);
   const publication = data.publications.find((item) => (item as {digest?: string}).digest === digest)!;
   expect((await post("download-pack", {id: publication.id}, other)).status).toBe(404);
   const download = await post("download-pack", {id: publication.id});
-  expect(download.headers.get("content-disposition")).toBe('attachment; filename="studio-agent.spk"');
+  expect(download.headers.get("content-disposition")).toBe('attachment; filename="action-items.spk"');
   const pack = btoa(String.fromCharCode(...new Uint8Array(await download.arrayBuffer())));
   expect(await (await post("import-pack", {pack})).json()).toEqual(draft);
   await post("revoke", {id});

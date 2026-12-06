@@ -1,10 +1,12 @@
 import type { StudioDraft } from "./studio-pack";
+import type { StudioExample } from "./studio-examples";
 
 type Moon = { id: string; label: string; online: boolean; paired: boolean };
 type Draft = StudioDraft & { sample: string };
 type HistoryRun = { name: string; node_label: string; sample: string; output: string; status: number; duration_ms: number; created_at: number };
 type Publication = { id: string; name: string; node_label: string; digest: string; created_at: number };
 type Workspace = { drafts: Draft[]; runs: HistoryRun[]; publications: Publication[] };
+const draftFields = ["name", "description", "prompt", "sample"] as const;
 
 function element<T = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -18,6 +20,8 @@ const target = element<HTMLSelectElement>("moon-target");
 const draftSelect = element<HTMLSelectElement>("moon-drafts");
 const moonDraftSelect = element<HTMLSelectElement>("moon-existing-drafts");
 const editor = element<HTMLFormElement>("moon-editor");
+const examplePicker = element<HTMLFieldSetElement>("studio-examples");
+const examples = JSON.parse(examplePicker.dataset.examples ?? "[]") as StudioExample[];
 const pair = element<HTMLFormElement>("moon-pair");
 const message = element("moon-message");
 const answer = element("moon-answer");
@@ -30,6 +34,7 @@ let drafts: Draft[] = [];
 let moonDrafts: Draft[] = [];
 let working = false;
 let refreshInProgress = false;
+let editorBaseline = readDraft();
 
 async function request(operation: string, body: unknown): Promise<Response> {
   const response = await fetch("/moon/v1/" + operation, {
@@ -76,11 +81,32 @@ function renderDrafts(selected: string) {
   draftSelect.value = selected;
 }
 
+function readDraft(): Draft {
+  const { name, description, prompt, sample } = Object.fromEntries(new FormData(editor)) as Record<string, string>;
+  return { name, description, prompt, sample };
+}
+
 function loadDraft(draft?: Draft) {
-  for (const field of ["name", "description", "prompt", "sample"] as const) {
+  for (const field of draftFields) {
     (editor.elements.namedItem(field) as HTMLInputElement | HTMLTextAreaElement).value = draft?.[field] ?? "";
   }
+  editorBaseline = readDraft();
   answer.hidden = true;
+}
+
+function loadExample(example: StudioExample) {
+  const current = readDraft();
+  if (draftFields.some((field) => current[field] !== editorBaseline[field]) &&
+      !window.confirm(copy.discardEdits)) return;
+
+  let name = example.name;
+  for (let suffix = 2; drafts.some((draft) => draft.name === name); suffix += 1) {
+    name = `${example.name}-${suffix}`;
+  }
+  draftSelect.value = "";
+  loadDraft({ ...example, name });
+  message.textContent = copy.loaded;
+  (editor.elements.namedItem("name") as HTMLInputElement).focus();
 }
 
 function importDraft(draft: Draft) {
@@ -240,6 +266,12 @@ element<HTMLButtonElement>("moon-refresh").addEventListener("click", (event) => 
 draftSelect.addEventListener("change", () => {
   loadDraft(drafts.find((draft) => draft.name === draftSelect.value));
 });
+for (const button of examplePicker.querySelectorAll<HTMLButtonElement>("button")) {
+  button.addEventListener("click", () => {
+    const example = examples.find(({ name }) => name === button.value);
+    if (example && !working) loadExample(example);
+  });
+}
 element<HTMLInputElement>("studio-import").addEventListener("change", (event) => {
   const input = event.currentTarget as HTMLInputElement;
   const file = input.files?.[0];
@@ -268,7 +300,7 @@ moonDraftSelect.addEventListener("change", () => {
 editor.addEventListener("submit", (event) => {
   event.preventDefault();
   const button = event.submitter as HTMLButtonElement | null;
-  const {name, description, prompt, sample} = Object.fromEntries(new FormData(editor)) as Record<string, string>;
+  const {name, description, prompt, sample} = readDraft();
   const draft = {name, description, prompt};
   void run(button, async () => {
     if (button?.value === "preview") {
@@ -291,6 +323,7 @@ editor.addEventListener("submit", (event) => {
     }
     const saved = await api<Draft>("save-draft", {draft, sample});
     drafts = [saved, ...drafts.filter((item) => item.name !== saved.name)];
+    editorBaseline = saved;
     renderDrafts(saved.name);
     message.textContent = copy.saved;
   });
