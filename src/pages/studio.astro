@@ -41,7 +41,7 @@ const links = [
   { id: "releases", label: text.published },
   { id: "nodes", label: text.nodes },
 ];
-const field = "w-full rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
+const field = "w-full min-w-0 rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
 const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
 ---
@@ -54,20 +54,20 @@ const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper 
     <p id="moon-message" role="status" class="min-h-5 text-sm text-soya-ink/80"></p>
 
     <section data-studio-panel="agents">
-      <div class="grid items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
-        <aside class="grid gap-3 rounded-xl border border-soya-ink/15 p-4">
+      <div class="grid grid-cols-1 items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <aside class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
           <h2 class="font-semibold">{text.agents}</h2>
-          <label class="grid gap-1 text-sm">{text.chooseDraft}
+          <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
             <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
           </label>
-          <label class="grid gap-1 text-sm">{text.importFile}
-            <input id="studio-import" type="file" accept=".spk,application/gzip" class="max-w-full text-sm" />
+          <label class="grid grid-cols-1 gap-1 text-sm">{text.importFile}
+            <input id="studio-import" type="file" accept=".spk,application/gzip" class="w-full min-w-0 text-sm" />
           </label>
           <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
           <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
           <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
         </aside>
-        <form id="moon-editor" class="grid gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
+        <form id="moon-editor" class="grid grid-cols-1 gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
           <div class="grid gap-4 md:grid-cols-2">
             <label class="grid gap-2 text-sm font-semibold">{text.slug}
               <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
