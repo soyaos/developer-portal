@@ -5,7 +5,7 @@ import { studioExamples } from "../lib/studio-examples";
 
 const { locale } = Astro.locals;
 const text = locale === "zh-hant" ? {
-  agents: "Agent", runs: "試跑記錄", published: "發佈版本", nodes: "Moon 節點",
+  agents: "Agent", editor: "Agent 編輯器", runs: "試跑記錄", published: "發佈版本", nodes: "Moon 節點",
   chooseDraft: "選擇草稿", new: "新增 Agent", slug: "Agent 識別碼", description: "用途",
   examples: "範例 Agent", discardEdits: "要放棄目前尚未儲存的修改並載入範例嗎？",
   prompt: "系統提示詞", test: "測試輸入", save: "儲存草稿", preview: "試跑",
@@ -25,7 +25,7 @@ const text = locale === "zh-hant" ? {
   previewUpgrade: "請更新 Moon，才能使用串流試跑。",
   installed: "查看節點已發佈的 Agent", noInstalled: "該節點尚無已發佈的 Agent。",
 } : locale === "zh" ? {
-  agents: "Agent", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
+  agents: "Agent", editor: "Agent 编辑器", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
   chooseDraft: "选择草稿", new: "新建 Agent", slug: "Agent 标识", description: "用途",
   examples: "示例 Agent", discardEdits: "要放弃当前未保存的修改并载入示例吗？",
   prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",
@@ -45,7 +45,7 @@ const text = locale === "zh-hant" ? {
   previewUpgrade: "请更新 Moon，以使用流式试跑。",
   installed: "查看节点已发布的 Agent", noInstalled: "该节点还没有已发布的 Agent。",
 } : {
-  agents: "Agents", runs: "Run history", published: "Releases", nodes: "Moon nodes",
+  agents: "Agents", editor: "Agent editor", runs: "Run history", published: "Releases", nodes: "Moon nodes",
   chooseDraft: "Choose draft", new: "New agent", slug: "Agent ID", description: "Description",
   examples: "Example agents", discardEdits: "Discard the current unsaved changes and load the example?",
   prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Run preview",
@@ -74,11 +74,14 @@ const links = [
 const field = "w-full min-w-0 rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
 const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
+const panelHeading = "text-2xl font-semibold";
+const panelCard = "rounded-xl border border-soya-ink/15 p-5 md:p-7";
 const examples = studioExamples[locale];
 ---
 <Base title="Soya Studio" description={text.agents} noindex>
-  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="grid gap-6">
-    <h1 class="text-4xl font-bold tracking-tight md:text-5xl">Soya Studio</h1>
+  <section id="moon-workspace" data-copy={JSON.stringify(text)}>
+    <h1 class="sr-only">Soya Studio</h1>
+    <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden md:ml-[15.5rem]"></p>
     <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
       <aside class="min-w-0 space-y-4">
         <WorkspaceNav label="Soya Studio" links={links.map(({ id, label }) => ({
@@ -102,8 +105,8 @@ const examples = studioExamples[locale];
         </div>
       </aside>
       <div class="min-w-0">
-        <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden"></p>
-        <section data-studio-panel="agents">
+        <section data-studio-panel="agents" aria-labelledby="studio-agents-heading">
+          <h2 id="studio-agents-heading" class:list={[panelHeading, "mb-3"]}>{text.editor}</h2>
           <fieldset id="studio-examples" data-examples={JSON.stringify(examples)}
             class="mb-5 min-w-0 rounded-xl border border-soya-ink/15 px-4 pb-4">
             <legend class="px-1 text-sm font-semibold">{text.examples}</legend>
@@ -114,7 +117,7 @@ const examples = studioExamples[locale];
               ))}
             </div>
           </fieldset>
-          <form id="moon-editor" class="grid grid-cols-1 gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
+          <form id="moon-editor" class:list={[panelCard, "grid grid-cols-1 gap-4"]}>
             <div class="grid gap-4 md:grid-cols-2">
               <label class="grid gap-2 text-sm font-semibold">{text.slug}
                 <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
@@ -139,37 +142,39 @@ const examples = studioExamples[locale];
             <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
           </form>
         </section>
-        <section data-studio-panel="runs" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-          <h2 class="text-xl font-semibold">{text.runs}</h2>
-          <ul id="studio-runs" class="mt-4 grid gap-3 text-sm"><li>{text.noRuns}</li></ul>
+        <section data-studio-panel="runs" aria-labelledby="studio-runs-heading" hidden>
+          <h2 id="studio-runs-heading" class:list={[panelHeading, "mb-3"]}>{text.runs}</h2>
+          <ul id="studio-runs" class:list={[panelCard, "grid gap-3 text-sm"]}><li>{text.noRuns}</li></ul>
         </section>
-        <section data-studio-panel="releases" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-          <h2 class="text-xl font-semibold">{text.published}</h2>
-          <ul id="moon-published" class="mt-4 grid gap-3 text-sm"><li>{text.noPublications}</li></ul>
+        <section data-studio-panel="releases" aria-labelledby="studio-releases-heading" hidden>
+          <h2 id="studio-releases-heading" class:list={[panelHeading, "mb-3"]}>{text.published}</h2>
+          <ul id="moon-published" class:list={[panelCard, "grid gap-3 text-sm"]}><li>{text.noPublications}</li></ul>
         </section>
-        <section data-studio-panel="nodes" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-xl font-semibold">{text.nodes}</h2>
+        <section data-studio-panel="nodes" aria-labelledby="studio-nodes-heading" hidden>
+          <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <h2 id="studio-nodes-heading" class={panelHeading}>{text.nodes}</h2>
             <button id="moon-refresh" type="button" class={button}>{text.refresh}</button>
           </div>
-          <ul id="moon-nodes" class="my-4 grid gap-3 text-sm"><li>{text.noNodes}</li></ul>
-          <details class="rounded-lg border border-soya-ink/15 p-4">
-            <summary class="cursor-pointer font-semibold">{text.addNode}</summary>
-            <div class="my-4 flex flex-wrap gap-4 text-sm">
-              <a class="underline" href={`https://soyaos.ai/${locale}/docs/self-host-moon-mac-mini`} target="_blank" rel="noopener noreferrer">{text.guide}</a>
-              <a class="underline" href="http://127.0.0.1:7474/" target="_blank" rel="noopener noreferrer">{text.local}</a>
-            </div>
-            <form id="moon-pair" class="flex flex-wrap items-end gap-3">
-              <label class="grid gap-2 text-sm">{text.name}
-                <input name="label" class={field} required maxlength="60" placeholder="Mac mini"/>
-              </label>
-              <button class={primary}>{text.add}</button>
-            </form>
-            <div id="moon-code-box" class="mt-4 rounded-lg bg-soya-tofu p-4 text-sm" hidden>
-              <p>{text.pairing}</p>
-              <output id="moon-code" class="mt-2 block select-all font-mono"></output>
-            </div>
-          </details>
+          <div class:list={[panelCard, "grid gap-4"]}>
+            <ul id="moon-nodes" class="grid gap-3 text-sm"><li>{text.noNodes}</li></ul>
+            <details class="rounded-lg border border-soya-ink/15 p-4">
+              <summary class="cursor-pointer font-semibold">{text.addNode}</summary>
+              <div class="my-4 flex flex-wrap gap-4 text-sm">
+                <a class="underline" href={`https://soyaos.ai/${locale}/docs/self-host-moon-mac-mini`} target="_blank" rel="noopener noreferrer">{text.guide}</a>
+                <a class="underline" href="http://127.0.0.1:7474/" target="_blank" rel="noopener noreferrer">{text.local}</a>
+              </div>
+              <form id="moon-pair" class="flex flex-wrap items-end gap-3">
+                <label class="grid gap-2 text-sm">{text.name}
+                  <input name="label" class={field} required maxlength="60" placeholder="Mac mini"/>
+                </label>
+                <button class={primary}>{text.add}</button>
+              </form>
+              <div id="moon-code-box" class="mt-4 rounded-lg bg-soya-tofu p-4 text-sm" hidden>
+                <p>{text.pairing}</p>
+                <output id="moon-code" class="mt-2 block select-all font-mono"></output>
+              </div>
+            </details>
+          </div>
         </section>
       </div>
     </div>
