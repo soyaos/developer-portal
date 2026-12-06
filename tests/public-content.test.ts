@@ -11,7 +11,6 @@ describe("public HTML/Markdown same-source contract", () => {
   it("derives every editorial Markdown representation from the active dictionary", () => {
     const dictionary = getDictionary("zh-hant");
     expect(getPublicContent("zh-hant", "").title).toBe(dictionary.home.title);
-    expect(getPublicContent("zh-hant", "docs").markdown).toContain(dictionary.docs.description);
     expect(getPublicContent("zh-hant", "terms").markdown).toContain(
       dictionary.terms.sections[0].body,
     );

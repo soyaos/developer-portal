@@ -57,6 +57,7 @@ function showPanel() {
   const panels = [...workspace.querySelectorAll<HTMLElement>("[data-studio-panel]")];
   const requested = location.hash.slice(1);
   const active = panels.some((panel) => panel.dataset.studioPanel === requested) ? requested : "agents";
+  element("studio-agent-tools").hidden = active !== "agents";
   for (const panel of panels) panel.hidden = panel.dataset.studioPanel !== active;
   for (const link of workspace.querySelectorAll<HTMLElement>("[data-panel]")) {
     if (link.dataset.panel === active) link.setAttribute("aria-current", "location");

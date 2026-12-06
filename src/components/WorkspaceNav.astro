@@ -1,0 +1,27 @@
+---
+interface Props {
+  label: string;
+  links: { href: string; label: string; panel?: string; current?: "page" | "location" }[];
+}
+
+const { label, links } = Astro.props;
+---
+
+<nav aria-label={label} class="grid gap-1 border-b border-soya-ink/10 pb-3 md:border-b-0 md:border-r md:pb-0 md:pr-4">
+  {links.map((link) => (
+    <a href={link.href} data-panel={link.panel} aria-current={link.current} class="workspace-link rounded-md border-s-2 border-transparent px-3 py-2 text-sm">
+      {link.label}
+    </a>
+  ))}
+</nav>
+
+<style>
+  .workspace-link:hover,
+  .workspace-link[aria-current] {
+    background: color-mix(in srgb, var(--color-soya-accent) 15%, var(--color-soya-paper));
+  }
+  .workspace-link[aria-current] {
+    border-inline-start-color: var(--color-soya-ink);
+    font-weight: 600;
+  }
+</style>

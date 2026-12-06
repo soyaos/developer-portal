@@ -7,7 +7,7 @@ import {
 
 export const prerender = false;
 
-const SLUGS = new Set<PublicContentSlug>(["docs", "terms", "privacy"]);
+const SLUGS = new Set<PublicContentSlug>(["terms", "privacy"]);
 
 export const GET: APIRoute = ({ params }) => {
   const locale = params.locale;

@@ -127,14 +127,11 @@ export async function runProductionPreflight(fetcher = fetch) {
       `Canonical HTML: ${PORTAL}/en`,
     ]),
   );
-  await check("portal-docs-markdown", () =>
-    expectMarkdown(
-      fetcher,
-      "portal-docs-markdown",
-      `${PORTAL}/en/docs.md`,
-      `${PORTAL}/en/docs`,
-      ["# Documentation", "https://soyaos.ai/en/docs"],
-    ),
+  await check("canonical-docs-markdown", () =>
+    expectMarkdown(fetcher, "canonical-docs-markdown", "https://soyaos.ai/en/docs.md", "https://soyaos.ai/en/docs", [
+      "# Documentation",
+      "https://soyaos.ai/en/docs/cloud-quickstart.md",
+    ]),
   );
   await check("api-anonymous-contract", async () => {
     const response = await fetchWithRetry(fetcher, `${API}/v1/models`, { redirect: "error" });
@@ -167,9 +164,10 @@ export async function runProductionPreflight(fetcher = fetch) {
   );
   await check("slashless-html-canonical", async () => {
     for (const [url, location] of [
-      [`${PORTAL}/en/docs/?from=legacy`, "/en/docs?from=legacy"],
+      [`${PORTAL}/en/docs/?from=legacy`, "https://soyaos.ai/en/docs?from=legacy"],
+      [`${PORTAL}/en/docs.md`, "https://soyaos.ai/en/docs.md"],
       [`${STATUS}/en/`, "/en"],
-      [`${CLOUD}/en/docs/`, `${PORTAL}/en/docs`],
+      [`${CLOUD}/en/docs/`, "https://soyaos.ai/en/docs"],
     ]) {
       const response = await fetchWithRetry(fetcher, url, { redirect: "manual" });
       invariant(response.status === 308, `${url}: expected 308, got ${response.status}`);
@@ -185,7 +183,6 @@ export async function runProductionPreflight(fetcher = fetch) {
     await expectText(fetcher, "portal-sitemap", `${PORTAL}/sitemap.xml`, "application/xml", [
       `<loc>${PORTAL}/zh</loc>`,
       `<loc>${PORTAL}/zh-hant/privacy</loc>`,
-      `<loc>${PORTAL}/en/docs</loc>`,
       'hreflang="x-default"',
     ]);
     await expectText(fetcher, "portal-llms", `${PORTAL}/llms.txt`, "text/markdown", [
@@ -193,6 +190,7 @@ export async function runProductionPreflight(fetcher = fetch) {
       `${PORTAL}/zh.md`,
       `${PORTAL}/zh-hant/terms.md`,
       `${PORTAL}/en/privacy.md`,
+      "https://soyaos.ai/en/docs.md",
     ]);
   });
   await check("status-discovery", async () => {

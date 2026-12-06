@@ -1,6 +1,7 @@
 ---
 import LocaleSwitcher from "../components/LocaleSwitcher.astro";
 import AccountMenu from "../components/AccountMenu.astro";
+import WorkspaceNav from "../components/WorkspaceNav.astro";
 import {
   getDictionary,
   isPrivatePage,
@@ -132,21 +133,19 @@ const jsonLd = {
           )}
         </div>
       </div>
-      {inConsole && (
-        <div class="border-t border-soya-ink/10">
-          <nav class="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-2 px-6 py-2 text-sm" aria-label={dictionary.chrome.nav.dashboard}>
-            {consoleLinks.map((link) => (
-              <a href={href(link.path)} class="portal-nav-link py-1 hover:underline" aria-current={currentPath === link.path ? "page" : undefined}>
-                {link.label}
-              </a>
-            ))}
-          </nav>
-        </div>
-      )}
     </header>
 
     <main class="flex-1 mx-auto w-full max-w-6xl px-6 py-10">
-      <slot />
+      {inConsole ? (
+        <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
+          <WorkspaceNav label={dictionary.chrome.nav.dashboard} links={consoleLinks.map((link) => ({
+            href: href(link.path),
+            label: link.label,
+            current: currentPath === link.path ? "page" : undefined,
+          }))} />
+          <div class="min-w-0"><slot /></div>
+        </div>
+      ) : <slot />}
     </main>
 
     <footer class="border-t border-soya-ink/10 text-xs text-soya-ink/60">

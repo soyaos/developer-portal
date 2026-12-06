@@ -1,6 +1,6 @@
 import { getDictionary, type Locale } from "./i18n";
 
-export type PublicContentSlug = "" | "docs" | "terms" | "privacy";
+export type PublicContentSlug = "" | "terms" | "privacy";
 
 export interface PublicContent {
   slug: PublicContentSlug;
@@ -26,15 +26,6 @@ export function getPublicContent(locale: Locale, slug: PublicContentSlug): Publi
       description: dictionary.home.description,
       schemaType: "WebSite",
       markdown: `# ${dictionary.home.title}\n\n${dictionary.home.description}\n\n${cards}`,
-    };
-  }
-  if (slug === "docs") {
-    return {
-      slug,
-      title: dictionary.docs.heading,
-      description: dictionary.docs.description,
-      schemaType: "WebPage",
-      markdown: `# ${dictionary.docs.heading}\n\n${dictionary.docs.description}\n\n[${dictionary.docs.openDocs}](https://soyaos.ai/${locale}/docs)`,
     };
   }
   if (slug === "terms") {

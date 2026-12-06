@@ -192,7 +192,7 @@ describe("auth middleware", () => {
       async () => new Response("must not run"),
     )) as Response;
     expect(traditional.status).toBe(302);
-    expect(traditional.headers.get("location")).toBe("/zh/docs");
+    expect(traditional.headers.get("location")).toBe("https://soyaos.ai/zh/docs");
 
     const context = routeContext(
       "https://developer.soyaos.ai/docs?from=test",
@@ -203,7 +203,7 @@ describe("auth middleware", () => {
       headers: { "accept-language": "zh-TW,zh;q=0.8" },
     });
     const response = (await onRequest(context as never, async () => new Response("must not run"))) as Response;
-    expect(response.headers.get("location")).toBe("/zh-hant/docs?from=test");
+    expect(response.headers.get("location")).toBe("https://soyaos.ai/zh-hant/docs?from=test");
   });
 
   it("redirects the Cloud alias to the canonical Portal without reading a session", async () => {
@@ -224,7 +224,7 @@ describe("auth middleware", () => {
       next,
     )) as Response;
     expect(portal.status).toBe(308);
-    expect(portal.headers.get("location")).toBe("/en/docs?from=legacy");
+    expect(portal.headers.get("location")).toBe("https://soyaos.ai/en/docs?from=legacy");
 
     const status = (await onRequest(
       routeContext("https://status.soyaos.ai/zh-hant/", new MemoryCookies(), ENV),
@@ -238,7 +238,7 @@ describe("auth middleware", () => {
       next,
     )) as Response;
     expect(cloud.status).toBe(308);
-    expect(cloud.headers.get("location")).toBe("https://developer.soyaos.ai/en/docs");
+    expect(cloud.headers.get("location")).toBe("https://soyaos.ai/en/docs");
 
     const api = vi.fn(async () => new Response("api route"));
     const apiResponse = (await onRequest(
@@ -353,7 +353,7 @@ describe("auth middleware", () => {
 
   it("allows public pages without a session", async () => {
     const response = (await onRequest(
-      routeContext("https://developer.soyaos.ai/en/docs", new MemoryCookies(), ENV),
+      routeContext("https://developer.soyaos.ai/en/terms", new MemoryCookies(), ENV),
       async () => new Response("public content"),
     )) as Response;
     expect(response.status).toBe(200);
@@ -466,6 +466,6 @@ describe("Portal language preferences", () => {
     expect(localized.headers.get("content-language")).toBe("zh-hant");
     expect(localized.headers.get("cache-control")).toBe("private, no-store");
     expect(localized.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    expect((await onRequest(context("/en/docs"), render) as Response).headers.get("content-language")).toBe("en");
+    expect((await onRequest(context("/en/terms"), render) as Response).headers.get("content-language")).toBe("en");
   });
 });

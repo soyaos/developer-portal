@@ -14,7 +14,7 @@ import { runtimeEnv } from "./lib/runtime-env";
 import { clearSession, getSession } from "./lib/session";
 import { getPreferredLocale, setPreferredLocale } from "./lib/locale-cookie";
 
-const PUBLIC_PAGE_PATHS = new Set(["/", "/docs", "/terms", "/privacy"]);
+const PUBLIC_PAGE_PATHS = new Set(["/", "/terms", "/privacy"]);
 const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" };
 
 const DISCOVERY_PATHS = new Set(["/robots.txt", "/sitemap.xml", "/llms.txt"]);
@@ -81,6 +81,16 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   context.locals.locale = DEFAULT_LOCALE;
   context.locals.publicPath = context.url.pathname;
 
+  const docsMatch = /^\/(?:([^/]+)\/)?docs(\.md)?$/.exec(rawPathname);
+  if (docsMatch && (docsMatch[1] === undefined || isLocale(docsMatch[1])) &&
+      (PORTAL_HTML_HOSTS.has(hostname) || hostname === "localhost" || hostname === "127.0.0.1")) {
+    const locale = docsMatch[1] ?? negotiateLocale(context.request.headers.get("accept-language"));
+    const destination = `https://soyaos.ai/${locale}/docs${docsMatch[2] ?? ""}${context.url.search}`;
+    const response = redirect(destination, docsMatch[1] ? 308 : 302);
+    if (!docsMatch[1]) response.headers.set("vary", "Accept-Language");
+    return withHostPolicy(response);
+  }
+
   const canonicalHtmlPath = slashlessHtmlPath(hostname, context.url.pathname);
   if (canonicalHtmlPath) {
     const location = hostname === "cloud.soyaos.ai"
@@ -116,7 +126,7 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   let pathname = rawPathname;
   let rewriteTarget: string | undefined;
   const markdownMatch = rawPathname.match(
-    /^\/(zh|zh-hant|en)(?:\/(docs|terms|privacy))?\.md$/,
+    /^\/(zh|zh-hant|en)(?:\/(terms|privacy))?\.md$/,
   );
 
   if (markdownMatch && isLocale(markdownMatch[1])) {

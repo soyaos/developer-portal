@@ -38,12 +38,6 @@
       { "title": "用量面板", "body": "查看真實的每日配額、各金鑰用量和保留 24 小時的請求追蹤中繼資料。", "path": "/usage" }
     ]
   },
-  "docs": {
-    "title": "文件 · SoyaOS 開發者入口網站",
-    "heading": "文件",
-    "description": "以目前語言閱讀 SoyaOS 權威文件。API 概念、Cloud 設定與維運指南均由同一份 Markdown 內容維護。",
-    "openDocs": "開啟 SoyaOS 文件"
-  },
   "login": {
     "title": "登入 · SoyaOS 開發者入口網站",
     "heading": "登入",

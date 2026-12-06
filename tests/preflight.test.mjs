@@ -21,15 +21,17 @@ function productionFetch(overrides = {}) {
         },
       },
     ),
-    "GET https://developer.soyaos.ai/en/docs.md": new Response(
-      "# Documentation\n\nhttps://soyaos.ai/en/docs",
-      {
-        headers: {
-          "content-type": "text/markdown; charset=utf-8",
-          "x-robots-tag": "noindex",
-          link: '<https://developer.soyaos.ai/en/docs>; rel="canonical"',
-        },
-      },
+    "GET https://developer.soyaos.ai/en/docs.md": new Response(null, {
+      status: 308,
+      headers: { location: "https://soyaos.ai/en/docs.md" },
+    }),
+    "GET https://soyaos.ai/en/docs.md": new Response(
+      "# Documentation\n\nhttps://soyaos.ai/en/docs/cloud-quickstart.md",
+      { headers: {
+        "content-type": "text/markdown; charset=utf-8",
+        "x-robots-tag": "noindex",
+        link: '<https://soyaos.ai/en/docs>; rel="canonical"',
+      } },
     ),
     "GET https://api.soyaos.ai/v1/models": Response.json(
       { error: { type: "authentication_error", code: "invalid_api_key" } },
@@ -47,7 +49,7 @@ function productionFetch(overrides = {}) {
     ),
     "GET https://developer.soyaos.ai/en/docs/?from=legacy": new Response(null, {
       status: 308,
-      headers: { location: "/en/docs?from=legacy" },
+      headers: { location: "https://soyaos.ai/en/docs?from=legacy" },
     }),
     "GET https://status.soyaos.ai/en/": new Response(null, {
       status: 308,
@@ -55,18 +57,18 @@ function productionFetch(overrides = {}) {
     }),
     "GET https://cloud.soyaos.ai/en/docs/": new Response(null, {
       status: 308,
-      headers: { location: "https://developer.soyaos.ai/en/docs" },
+      headers: { location: "https://soyaos.ai/en/docs" },
     }),
     "GET https://developer.soyaos.ai/robots.txt": new Response(
       "User-agent: *\nAllow: /\nDisallow: /control/\nSitemap: https://developer.soyaos.ai/sitemap.xml\n",
       { headers: { "content-type": "text/plain; charset=utf-8" } },
     ),
     "GET https://developer.soyaos.ai/sitemap.xml": new Response(
-      '<urlset><url><loc>https://developer.soyaos.ai/zh</loc><xhtml:link hreflang="x-default" /></url><url><loc>https://developer.soyaos.ai/zh-hant/privacy</loc></url><url><loc>https://developer.soyaos.ai/en/docs</loc></url></urlset>',
+      '<urlset><url><loc>https://developer.soyaos.ai/zh</loc><xhtml:link hreflang="x-default" /></url><url><loc>https://developer.soyaos.ai/zh-hant/privacy</loc></url></urlset>',
       { headers: { "content-type": "application/xml; charset=utf-8" } },
     ),
     "GET https://developer.soyaos.ai/llms.txt": new Response(
-      "# SoyaOS Developer Portal\nhttps://developer.soyaos.ai/zh.md\nhttps://developer.soyaos.ai/zh-hant/terms.md\nhttps://developer.soyaos.ai/en/privacy.md",
+      "# SoyaOS Developer Portal\nhttps://developer.soyaos.ai/zh.md\nhttps://developer.soyaos.ai/zh-hant/terms.md\nhttps://developer.soyaos.ai/en/privacy.md\nhttps://soyaos.ai/en/docs.md",
       { headers: { "content-type": "text/markdown; charset=utf-8" } },
     ),
     "GET https://status.soyaos.ai/robots.txt": new Response(

@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import WorkspaceNav from "../components/WorkspaceNav.astro";
 
 const { locale } = Astro.locals;
 const text = locale === "zh-hant" ? {
@@ -62,90 +63,93 @@ const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disab
 const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
 ---
 <Base title="Soya Studio" description={text.agents} noindex>
-  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="mx-auto grid max-w-6xl gap-5 py-10 md:py-14">
+  <section id="moon-workspace" data-copy={JSON.stringify(text)} class="grid gap-6">
     <h1 class="text-4xl font-bold tracking-tight md:text-5xl">Soya Studio</h1>
-    <nav aria-label="Soya Studio" class="flex flex-wrap gap-2 border-b border-soya-ink/15 pb-3">
-      {links.map(({ id, label }) => <a class="studio-nav rounded-lg px-4 py-2 text-sm font-semibold" href={'#' + id} data-panel={id}>{label}</a>)}
-    </nav>
-    <p id="moon-message" role="status" class="min-h-5 text-sm text-soya-ink/80"></p>
-
-    <section data-studio-panel="agents">
-      <div class="grid grid-cols-1 items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
-        <aside class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
-          <h2 class="font-semibold">{text.agents}</h2>
-          <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
-            <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
-          </label>
-          <label class="grid grid-cols-1 gap-1 text-sm">{text.importFile}
-            <input id="studio-import" type="file" accept=".spk,application/gzip" class="w-full min-w-0 text-sm" />
-          </label>
-          <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
-          <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
-          <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
-        </aside>
-        <form id="moon-editor" class="grid grid-cols-1 gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
-          <div class="grid gap-4 md:grid-cols-2">
-            <label class="grid gap-2 text-sm font-semibold">{text.slug}
-              <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
+    <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
+      <aside class="min-w-0 space-y-4">
+        <WorkspaceNav label="Soya Studio" links={links.map(({ id, label }) => ({
+          href: "#" + id,
+          label,
+          panel: id,
+          current: id === "agents" ? "location" : undefined,
+        }))} />
+        <div id="studio-agent-tools">
+          <div class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
+            <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
+              <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
             </label>
-            <label class="grid gap-2 text-sm font-semibold">{text.description}
-              <input name="description" required maxlength="500" class={field}/>
+            <label class="grid grid-cols-1 gap-1 text-sm">{text.importFile}
+              <input id="studio-import" type="file" accept=".spk,application/gzip" class="w-full min-w-0 text-sm" />
             </label>
+            <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
+            <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
+            <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
           </div>
-          <label class="grid gap-2 text-sm font-semibold">{text.prompt}<textarea name="prompt" rows="8" required maxlength="24576" class={field}></textarea></label>
-          <label class="grid gap-2 text-sm font-semibold">{text.test}<textarea name="sample" rows="3" maxlength="8192" class={field}></textarea></label>
-          <div class="flex flex-wrap gap-2">
-            <button name="action" value="save" class={primary}>{text.save}</button>
-            <button name="action" id="studio-preview" value="preview" class={button} disabled>{text.preview}</button>
-            <button name="action" id="studio-publish" value="publish" class={button} disabled>{text.publish}</button>
-          </div>
-          <div class="grid gap-2 border-t border-soya-ink/15 pt-4 text-sm">
-            <label class="grid gap-2 font-semibold">{text.select}
-              <select id="moon-target" class={field}><option value="">{text.select}</option></select>
-            </label>
-            <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
-          </div>
-          <pre id="moon-answer" aria-live="polite" class="whitespace-pre-wrap break-words rounded-lg bg-soya-tofu p-4 text-sm" hidden></pre>
-        </form>
-      </div>
-    </section>
-    <section data-studio-panel="runs" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-      <h2 class="text-xl font-semibold">{text.runs}</h2>
-      <ul id="studio-runs" class="mt-4 grid gap-3 text-sm"><li>{text.noRuns}</li></ul>
-    </section>
-    <section data-studio-panel="releases" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-      <h2 class="text-xl font-semibold">{text.published}</h2>
-      <ul id="moon-published" class="mt-4 grid gap-3 text-sm"><li>{text.noPublications}</li></ul>
-    </section>
-    <section data-studio-panel="nodes" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-xl font-semibold">{text.nodes}</h2>
-        <button id="moon-refresh" type="button" class={button}>{text.refresh}</button>
-      </div>
-      <ul id="moon-nodes" class="my-4 grid gap-3 text-sm"><li>{text.noNodes}</li></ul>
-      <details class="rounded-lg border border-soya-ink/15 p-4">
-        <summary class="cursor-pointer font-semibold">{text.addNode}</summary>
-        <div class="my-4 flex flex-wrap gap-4 text-sm">
-          <a class="underline" href={`https://soyaos.ai/${locale}/docs/self-host-moon-mac-mini`} target="_blank" rel="noopener noreferrer">{text.guide}</a>
-          <a class="underline" href="http://127.0.0.1:7474/" target="_blank" rel="noopener noreferrer">{text.local}</a>
         </div>
-        <form id="moon-pair" class="flex flex-wrap items-end gap-3">
-          <label class="grid gap-2 text-sm">{text.name}
-            <input name="label" class={field} required maxlength="60" placeholder="Mac mini"/>
-          </label>
-          <button class={primary}>{text.add}</button>
-        </form>
-        <div id="moon-code-box" class="mt-4 rounded-lg bg-soya-tofu p-4 text-sm" hidden>
-          <p>{text.pairing}</p>
-          <output id="moon-code" class="mt-2 block select-all font-mono"></output>
-        </div>
-      </details>
-    </section>
+      </aside>
+      <div class="min-w-0">
+        <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden"></p>
+        <section data-studio-panel="agents">
+          <form id="moon-editor" class="grid grid-cols-1 gap-4 rounded-xl border border-soya-ink/15 p-5 md:p-7">
+            <div class="grid gap-4 md:grid-cols-2">
+              <label class="grid gap-2 text-sm font-semibold">{text.slug}
+                <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
+              </label>
+              <label class="grid gap-2 text-sm font-semibold">{text.description}
+                <input name="description" required maxlength="500" class={field}/>
+              </label>
+            </div>
+            <label class="grid gap-2 text-sm font-semibold">{text.prompt}<textarea name="prompt" rows="8" required maxlength="24576" class={field}></textarea></label>
+            <label class="grid gap-2 text-sm font-semibold">{text.test}<textarea name="sample" rows="3" maxlength="8192" class={field}></textarea></label>
+            <div class="flex flex-wrap gap-2">
+              <button name="action" value="save" class={primary}>{text.save}</button>
+              <button name="action" id="studio-preview" value="preview" class={button} disabled>{text.preview}</button>
+              <button name="action" id="studio-publish" value="publish" class={button} disabled>{text.publish}</button>
+            </div>
+            <div class="grid gap-2 border-t border-soya-ink/15 pt-4 text-sm">
+              <label class="grid gap-2 font-semibold">{text.select}
+                <select id="moon-target" class={field}><option value="">{text.select}</option></select>
+              </label>
+              <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
+            </div>
+            <pre id="moon-answer" aria-live="polite" class="whitespace-pre-wrap break-words rounded-lg bg-soya-tofu p-4 text-sm" hidden></pre>
+          </form>
+        </section>
+        <section data-studio-panel="runs" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+          <h2 class="text-xl font-semibold">{text.runs}</h2>
+          <ul id="studio-runs" class="mt-4 grid gap-3 text-sm"><li>{text.noRuns}</li></ul>
+        </section>
+        <section data-studio-panel="releases" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+          <h2 class="text-xl font-semibold">{text.published}</h2>
+          <ul id="moon-published" class="mt-4 grid gap-3 text-sm"><li>{text.noPublications}</li></ul>
+        </section>
+        <section data-studio-panel="nodes" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-xl font-semibold">{text.nodes}</h2>
+            <button id="moon-refresh" type="button" class={button}>{text.refresh}</button>
+          </div>
+          <ul id="moon-nodes" class="my-4 grid gap-3 text-sm"><li>{text.noNodes}</li></ul>
+          <details class="rounded-lg border border-soya-ink/15 p-4">
+            <summary class="cursor-pointer font-semibold">{text.addNode}</summary>
+            <div class="my-4 flex flex-wrap gap-4 text-sm">
+              <a class="underline" href={`https://soyaos.ai/${locale}/docs/self-host-moon-mac-mini`} target="_blank" rel="noopener noreferrer">{text.guide}</a>
+              <a class="underline" href="http://127.0.0.1:7474/" target="_blank" rel="noopener noreferrer">{text.local}</a>
+            </div>
+            <form id="moon-pair" class="flex flex-wrap items-end gap-3">
+              <label class="grid gap-2 text-sm">{text.name}
+                <input name="label" class={field} required maxlength="60" placeholder="Mac mini"/>
+              </label>
+              <button class={primary}>{text.add}</button>
+            </form>
+            <div id="moon-code-box" class="mt-4 rounded-lg bg-soya-tofu p-4 text-sm" hidden>
+              <p>{text.pairing}</p>
+              <output id="moon-code" class="mt-2 block select-all font-mono"></output>
+            </div>
+          </details>
+        </section>
+      </div>
+    </div>
   </section>
 </Base>
-
-<style>
-  .studio-nav:hover, .studio-nav[aria-current="location"] { background: var(--color-soya-tofu); }
-</style>
 
 <script src="../lib/moon-studio-client.ts"></script>

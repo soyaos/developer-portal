@@ -38,12 +38,6 @@
       { "title": "Usage Dashboard", "body": "View real daily quota, per-key usage and 24-hour request trace metadata.", "path": "/usage" }
     ]
   },
-  "docs": {
-    "title": "Docs · SoyaOS Developer Portal",
-    "heading": "Documentation",
-    "description": "Read the canonical SoyaOS documentation in your current language. API concepts, Cloud setup and operational guidance are maintained from one Markdown source.",
-    "openDocs": "Open SoyaOS documentation"
-  },
   "login": {
     "title": "Sign in · SoyaOS Developer Portal",
     "heading": "Sign in",

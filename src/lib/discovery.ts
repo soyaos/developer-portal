@@ -1,10 +1,10 @@
 import { getPublicContent, publicHtmlPath, publicMarkdownPath, type PublicContentSlug } from "./public-content";
-import { LOCALES, LOCALE_META, type Locale } from "./i18n";
+import { getDictionary, LOCALES, LOCALE_META, type Locale } from "./i18n";
 
 const PORTAL_ORIGIN = "https://developer.soyaos.ai";
 const STATUS_ORIGIN = "https://status.soyaos.ai";
 const CANONICAL_DOCS_ORIGIN = "https://soyaos.ai";
-const PUBLIC_SLUGS: PublicContentSlug[] = ["", "docs", "terms", "privacy"];
+const PUBLIC_SLUGS: PublicContentSlug[] = ["", "terms", "privacy"];
 
 type DiscoveryHost = "portal" | "status" | "api" | "staging";
 
@@ -163,7 +163,8 @@ export function llmsResponse(hostname: string): Response {
       const content = getPublicContent(locale, slug);
       return `- [${content.title}](${PORTAL_ORIGIN}${publicMarkdownPath(locale, slug)})`;
     });
-    return [`## ${LOCALE_META[locale].nativeName}`, "", ...links, ""];
+    const docs = `- [${getDictionary(locale).chrome.nav.docs}](${CANONICAL_DOCS_ORIGIN}/${locale}/docs.md)`;
+    return [`## ${LOCALE_META[locale].nativeName}`, "", ...links, docs, ""];
   });
   return textResponse([
     "# SoyaOS Developer Portal",

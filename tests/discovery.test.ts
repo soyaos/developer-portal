@@ -2,24 +2,25 @@ import { describe, expect, it } from "vitest";
 import { llmsResponse, robotsResponse, sitemapResponse } from "../src/lib/discovery";
 
 describe("public discovery endpoints", () => {
-  it("lists only the 12 canonical portal HTML pages with reciprocal locales", async () => {
+  it("lists the nine canonical portal HTML pages with reciprocal locales", async () => {
     const response = sitemapResponse("developer.soyaos.ai");
     const body = await response.text();
     expect(response.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-    expect([...body.matchAll(/<loc>([^<]+)<\/loc>/g)]).toHaveLength(12);
-    expect(body.match(/hreflang="zh-CN"/g)).toHaveLength(12);
-    expect(body.match(/hreflang="zh-Hant"/g)).toHaveLength(12);
-    expect(body.match(/hreflang="en-US"/g)).toHaveLength(12);
-    expect(body.match(/hreflang="x-default"/g)).toHaveLength(12);
+    expect([...body.matchAll(/<loc>([^<]+)<\/loc>/g)]).toHaveLength(9);
+    expect(body.match(/hreflang="zh-CN"/g)).toHaveLength(9);
+    expect(body.match(/hreflang="zh-Hant"/g)).toHaveLength(9);
+    expect(body.match(/hreflang="en-US"/g)).toHaveLength(9);
+    expect(body.match(/hreflang="x-default"/g)).toHaveLength(9);
     expect(body).not.toContain(".md</loc>");
     expect(body).not.toContain("login");
   });
 
-  it("publishes the same 12 portal records through llms.txt", async () => {
+  it("publishes portal records and points to canonical website documentation", async () => {
     const response = llmsResponse("developer.soyaos.ai");
     const body = await response.text();
     expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-    expect(body.match(/https:\/\/developer\.soyaos\.ai\/[^)]+\.md/g)).toHaveLength(12);
+    expect(body.match(/https:\/\/developer\.soyaos\.ai\/[^)]+\.md/g)).toHaveLength(9);
+    expect(body.match(/https:\/\/soyaos\.ai\/(?:zh|zh-hant|en)\/docs\.md/g)).toHaveLength(3);
   });
 
   it("keeps API discovery out of the API surface", async () => {

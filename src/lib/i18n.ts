@@ -63,6 +63,7 @@ export function isPrivatePage(pathname: string): boolean {
 }
 
 export function portalHref(locale: Locale, pathname: string): string {
+  if (pathname === "/docs") return `https://soyaos.ai/${locale}/docs`;
   return isPrivatePage(pathname) ? pathname : localizePath(locale, pathname);
 }
 
