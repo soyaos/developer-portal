@@ -1,5 +1,6 @@
 ---
 import LocaleSwitcher from "../components/LocaleSwitcher.astro";
+import AccountMenu from "../components/AccountMenu.astro";
 import {
   getDictionary,
   isPrivatePage,
@@ -121,16 +122,13 @@ const jsonLd = {
           ))}
         </nav>
         <div class="ml-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-          <LocaleSwitcher locale={locale} label={dictionary.chrome.language} preference={preference} />
           {user ? (
-            <div class="flex items-center gap-3">
-              <span class="hidden max-w-32 truncate text-xs text-soya-ink/60 sm:block" title={`@${user.login}`}>@{user.login}</span>
-              <form method="post" action={preference ? "/auth/logout" : `/auth/logout?locale=${locale}`}>
-                <button type="submit" class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signOut}</button>
-              </form>
-            </div>
+            <AccountMenu user={user} locale={locale} preference={preference} currentPath={currentPath} />
           ) : (
-            <a href={href("/login")} class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signIn}</a>
+            <>
+              <LocaleSwitcher locale={locale} label={dictionary.chrome.language} preference={preference} />
+              <a href={href("/login")} class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signIn}</a>
+            </>
           )}
         </div>
       </div>

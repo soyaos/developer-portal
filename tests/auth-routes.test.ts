@@ -304,6 +304,18 @@ describe("auth middleware", () => {
     );
   });
 
+  it("requires sign-in before rendering the account profile", async () => {
+    const render = vi.fn(async () => new Response("profile"));
+    const response = await onRequest(
+      routeContext("https://developer.soyaos.ai/profile", new MemoryCookies(), ENV),
+      render,
+    ) as Response;
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/login?returnTo=%2Fprofile");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(render).not.toHaveBeenCalled();
+  });
+
   it("never treats an allowed crawler identity as authentication", async () => {
     const context = routeContext(
       "https://developer.soyaos.ai/api-keys",

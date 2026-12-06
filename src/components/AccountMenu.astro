@@ -1,0 +1,61 @@
+---
+import AccountAvatar from "./AccountAvatar.astro";
+import LocaleSwitcher from "./LocaleSwitcher.astro";
+import { getDictionary, type Locale } from "../lib/i18n";
+import type { Session } from "../lib/session";
+
+interface Props {
+  user: Session;
+  locale: Locale;
+  preference: boolean;
+  currentPath: string;
+}
+
+const { user, locale, preference, currentPath } = Astro.props;
+const { chrome, profile } = getDictionary(locale);
+---
+
+<details id="account-menu" class="relative">
+  <summary class="account-trigger cursor-pointer rounded-full p-1 hover:bg-soya-accent/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-soya-ink">
+    <span class="sr-only">{profile.menu} · @{user.login}</span>
+    <AccountAvatar avatarUrl={user.avatarUrl} size={32} />
+  </summary>
+  <div class="absolute right-0 top-full z-30 mt-2 w-60 max-w-[calc(100vw-3rem)] rounded-xl border border-soya-ink/15 bg-soya-paper p-2 shadow-lg">
+    <div class="flex items-center gap-3 border-b border-soya-ink/10 px-2 pb-3 pt-2">
+      <AccountAvatar avatarUrl={user.avatarUrl} size={32} />
+      <span class="break-all text-sm font-semibold">@{user.login}</span>
+    </div>
+    <a href="/profile" aria-current={currentPath === "/profile" ? "page" : undefined} class="mt-1 block rounded-md px-2 py-2 hover:bg-soya-accent/15">
+      {profile.title}
+    </a>
+    <div class="px-2 pb-3 pt-2">
+      <LocaleSwitcher locale={locale} label={chrome.language} preference={preference} stacked />
+    </div>
+    <form method="post" action={preference ? "/auth/logout" : `/auth/logout?locale=${locale}`} class="border-t border-soya-ink/10 pt-1">
+      <button type="submit" class="w-full rounded-md px-2 py-2 text-start hover:bg-soya-accent/15">{chrome.signOut}</button>
+    </form>
+  </div>
+</details>
+
+<style>
+  .account-trigger {
+    display: flex;
+    list-style: none;
+  }
+  .account-trigger::-webkit-details-marker { display: none; }
+</style>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>("#account-menu");
+  const trigger = menu?.querySelector("summary");
+  document.addEventListener("pointerdown", (event) => {
+    if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+  });
+  menu?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.open) {
+      event.preventDefault();
+      menu.open = false;
+      trigger?.focus();
+    }
+  });
+</script>

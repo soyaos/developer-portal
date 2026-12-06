@@ -1,0 +1,28 @@
+---
+import AccountAvatar from "../components/AccountAvatar.astro";
+import Base from "../layouts/Base.astro";
+import { getDictionary } from "../lib/i18n";
+
+const { locale, user } = Astro.locals;
+if (!user) return Astro.redirect("/login?returnTo=%2Fprofile", 303);
+const { profile } = getDictionary(locale);
+---
+
+<Base title={profile.title} description={profile.title} noindex>
+  <section class="max-w-xl space-y-6 py-8">
+    <h1 class="text-3xl font-semibold tracking-tight">{profile.title}</h1>
+    <div class="rounded-xl border border-soya-ink/15 p-5 sm:p-6">
+      <AccountAvatar avatarUrl={user.avatarUrl} size={64} />
+      <dl class="mt-5 divide-y divide-soya-ink/10">
+        <div class="grid gap-1 py-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
+          <dt class="text-sm text-soya-ink/70">{profile.username}</dt>
+          <dd class="break-all font-medium">@{user.login}</dd>
+        </div>
+        <div class="grid gap-1 py-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
+          <dt class="text-sm text-soya-ink/70">{profile.provider}</dt>
+          <dd class="font-medium">GitHub</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+</Base>

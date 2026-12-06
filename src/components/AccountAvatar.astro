@@ -1,0 +1,76 @@
+---
+interface Props {
+  avatarUrl: string | null;
+  size: number;
+}
+
+const { avatarUrl, size } = Astro.props;
+let image: string | undefined;
+if (avatarUrl) {
+  try {
+    const url = new URL(avatarUrl);
+    if (url.origin === "https://avatars.githubusercontent.com" && !url.username && !url.password) {
+      url.searchParams.set("s", String(size * 2));
+      image = url.href;
+    }
+  } catch {
+    // A missing or malformed avatar uses the same fallback.
+  }
+}
+---
+
+<span class="avatar" style={`--avatar-size: ${size}px`} aria-hidden="true">
+  {image && <img data-account-avatar src={image} width={size} height={size} alt="" referrerpolicy="no-referrer" hidden />}
+</span>
+
+<style>
+  .avatar {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: var(--avatar-size);
+    height: var(--avatar-size);
+    overflow: hidden;
+    border-radius: 50%;
+    color: var(--color-soya-ink);
+    background: color-mix(in srgb, var(--color-soya-accent) 24%, var(--color-soya-paper));
+  }
+  .avatar::before, .avatar::after {
+    position: absolute;
+    left: 50%;
+    content: "";
+    background: currentColor;
+    transform: translateX(-50%);
+  }
+  .avatar::before {
+    top: 21%;
+    width: 25%;
+    height: 25%;
+    border-radius: 50%;
+  }
+  .avatar::after {
+    top: 52%;
+    width: 53%;
+    height: 29%;
+    border-radius: 100px 100px 30px 30px;
+  }
+  img {
+    position: absolute;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: var(--color-soya-paper);
+  }
+</style>
+
+<script>
+  for (const image of document.querySelectorAll<HTMLImageElement>("img[data-account-avatar]")) {
+    function showLoadedAvatar() {
+      image.hidden = image.naturalWidth === 0;
+    }
+    image.addEventListener("load", showLoadedAvatar);
+    image.addEventListener("error", showLoadedAvatar);
+    if (image.complete) showLoadedAvatar();
+  }
+</script>

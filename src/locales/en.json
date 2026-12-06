@@ -20,6 +20,12 @@
     "terms": "Terms",
     "privacy": "Privacy"
   },
+  "profile": {
+    "menu": "Account menu",
+    "title": "Profile",
+    "username": "GitHub username",
+    "provider": "Sign-in method"
+  },
   "home": {
     "eyebrow": "v0.2.0 Stable",
     "title": "SoyaOS Developer Portal",

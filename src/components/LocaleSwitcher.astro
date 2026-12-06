@@ -5,18 +5,22 @@ interface Props {
   locale: Locale;
   label: string;
   preference?: boolean;
+  stacked?: boolean;
 }
 
-const { locale, label, preference = false } = Astro.props;
+const { locale, label, preference = false, stacked = false } = Astro.props;
 ---
 
-<label class="relative inline-flex items-center">
-  <span class="sr-only">{label}</span>
+<label class={stacked ? "grid gap-2" : "relative inline-flex items-center"}>
+  <span class={stacked ? "text-sm font-medium" : "sr-only"}>{label}</span>
   <select
     id="locale-switcher"
     data-preference={preference ? locale : undefined}
     aria-label={label}
-    class="h-9 max-w-36 rounded-md border border-soya-ink/15 bg-soya-paper px-2 text-xs hover:border-soya-accent focus:border-soya-accent focus:outline-none focus:ring-2 focus:ring-soya-accent/30"
+    class:list={[
+      "h-9 rounded-md border border-soya-ink/15 bg-soya-paper px-2 hover:border-soya-accent focus:border-soya-accent focus:outline-none focus:ring-2 focus:ring-soya-accent/30",
+      stacked ? "w-full text-sm" : "max-w-36 text-xs",
+    ]}
   >
     {LOCALES.map((candidate) => (
       <option value={candidate} selected={candidate === locale}>

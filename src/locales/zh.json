@@ -20,6 +20,12 @@
     "terms": "服务条款",
     "privacy": "隐私声明"
   },
+  "profile": {
+    "menu": "账户菜单",
+    "title": "个人资料",
+    "username": "GitHub 用户名",
+    "provider": "登录方式"
+  },
   "home": {
     "eyebrow": "v0.2.0 稳定版",
     "title": "SoyaOS 开发者门户",

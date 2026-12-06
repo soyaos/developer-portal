@@ -8,7 +8,7 @@ export type PortalDictionary = typeof en;
 
 export const DEFAULT_LOCALE: Locale = "zh";
 export const PROTECTED_PATHS = new Set([
-  "/dashboard", "/api-keys", "/playground", "/usage", "/webhook-debugger", "/studio",
+  "/dashboard", "/api-keys", "/playground", "/usage", "/webhook-debugger", "/studio", "/profile",
 ]);
 export const UNSUPPORTED_LOCALE_SEGMENTS = new Set([
   "zh-cn",
