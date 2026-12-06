@@ -16,7 +16,7 @@ describe("SoyaOS Cloud v0.2.0 stable Portal contract", () => {
     const home = source("src/components/PortalHome.astro");
 
     expect(isPrivatePage("/playground")).toBe(true);
-    expect(layout).toContain('href={href("/playground")}');
+    expect(layout).toContain('path: "/playground"');
     expect(layout).not.toContain('href={href("/webhook-debugger")}');
     expect(home).toContain("portalHref(locale, card.path)");
   });

@@ -3,7 +3,9 @@ import LocaleSwitcher from "../components/LocaleSwitcher.astro";
 import {
   getDictionary,
   isPrivatePage,
+  localeFromPath,
   portalHref,
+  stripLocale,
   LOCALES,
   LOCALE_META,
 } from "../lib/i18n";
@@ -28,7 +30,22 @@ const {
 } = Astro.props;
 const user = Astro.locals.user;
 const href = (path: string) => portalHref(locale, path);
-const preference = isPrivatePage(Astro.locals.publicPath);
+const publicPath = Astro.locals.publicPath;
+const pathLocale = localeFromPath(publicPath);
+const currentPath = pathLocale ? stripLocale(publicPath, pathLocale) : publicPath;
+const preference = isPrivatePage(currentPath);
+const consoleLinks = [
+  { path: "/api-keys", label: dictionary.chrome.nav.apiKeys },
+  { path: "/playground", label: dictionary.chrome.nav.playground },
+  { path: "/usage", label: dictionary.chrome.nav.usage },
+];
+const inConsole = currentPath === "/dashboard" || currentPath === "/webhook-debugger" ||
+  consoleLinks.some((link) => link.path === currentPath);
+const primaryLinks = [
+  { path: "/studio", label: "Studio" },
+  { path: "/dashboard", label: dictionary.chrome.nav.dashboard },
+  { path: "/docs", label: dictionary.chrome.nav.docs },
+];
 const cleanPath = path === "/" ? "" : path.replace(/\/$/, "");
 const canonical = `https://developer.soyaos.ai/${locale}${cleanPath}`;
 const markdownAlternate = `${canonical}.md`;
@@ -89,22 +106,25 @@ const jsonLd = {
       </div>
     </div>
     <header class="border-b border-soya-ink/10">
-      <div class="mx-auto max-w-6xl px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <a href={href("/")} class="flex items-center gap-2 font-semibold tracking-tight">
-          <img src="/logo.jpg" alt="SoyaOS" width="32" height="32" class="inline-block rounded-md" />
-          <span>SoyaOS Developer</span>
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
+        <a href={href("/")} class="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
+          <img src="/logo.jpg" alt="" width="32" height="32" class="inline-block rounded-md" />
+          <span>SoyaOS</span>
         </a>
-        <nav class="text-sm flex flex-wrap items-center justify-end gap-x-5 gap-y-3" aria-label="Primary">
-          <a href={href("/docs")} class="hover:text-soya-accent">{dictionary.chrome.nav.docs}</a>
-          <a href={href("/api-keys")} class="hover:text-soya-accent">{dictionary.chrome.nav.apiKeys}</a>
-          <a href={href("/playground")} class="hover:text-soya-accent">{dictionary.chrome.nav.playground}</a>
-          <a href={href("/usage")} class="hover:text-soya-accent">{dictionary.chrome.nav.usage}</a>
-          <a href={href("/dashboard")} class="hover:text-soya-accent">{dictionary.chrome.nav.dashboard}</a>
-          <a href={href("/studio")} class="hover:text-soya-accent">Soya Studio</a>
+        <nav class="order-last flex w-full flex-wrap items-center gap-x-5 gap-y-2 text-sm md:order-none md:w-auto" aria-label="Primary">
+          {primaryLinks.map((link) => (
+            <a
+              href={href(link.path)}
+              class="portal-nav-link py-1 hover:underline"
+              aria-current={currentPath === link.path ? "page" : link.path === "/dashboard" && inConsole ? "location" : undefined}
+            >{link.label}</a>
+          ))}
+        </nav>
+        <div class="ml-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
           <LocaleSwitcher locale={locale} label={dictionary.chrome.language} preference={preference} />
           {user ? (
             <div class="flex items-center gap-3">
-              <span class="text-xs text-soya-ink/60">@{user.login}</span>
+              <span class="hidden max-w-32 truncate text-xs text-soya-ink/60 sm:block" title={`@${user.login}`}>@{user.login}</span>
               <form method="post" action={preference ? "/auth/logout" : `/auth/logout?locale=${locale}`}>
                 <button type="submit" class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signOut}</button>
               </form>
@@ -112,8 +132,19 @@ const jsonLd = {
           ) : (
             <a href={href("/login")} class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signIn}</a>
           )}
-        </nav>
+        </div>
       </div>
+      {inConsole && (
+        <div class="border-t border-soya-ink/10">
+          <nav class="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-2 px-6 py-2 text-sm" aria-label={dictionary.chrome.nav.dashboard}>
+            {consoleLinks.map((link) => (
+              <a href={href(link.path)} class="portal-nav-link py-1 hover:underline" aria-current={currentPath === link.path ? "page" : undefined}>
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        </div>
+      )}
     </header>
 
     <main class="flex-1 mx-auto w-full max-w-6xl px-6 py-10">
@@ -136,3 +167,12 @@ const jsonLd = {
     </footer>
   </body>
 </html>
+
+<style>
+  .portal-nav-link[aria-current] {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+  }
+</style>
