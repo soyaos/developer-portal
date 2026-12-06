@@ -5,7 +5,6 @@
   },
   "chrome": {
     "release": "v0.2.0 Stable",
-    "serviceBoundary": "Free single-region service, best effort, no SLA.",
     "source": "Source",
     "nav": {
       "docs": "Docs",

@@ -101,12 +101,6 @@ const jsonLd = {
     <title>{title}</title>
   </head>
   <body class="min-h-screen flex flex-col font-sans">
-    <div class="border-b border-soya-accent/20 bg-soya-accent/[0.07] text-soya-ink">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-2 text-xs">
-        <span><strong>{dictionary.chrome.release}</strong> · {dictionary.chrome.serviceBoundary}</span>
-        <a href="https://github.com/soyaos/developer-portal" class="underline hover:no-underline whitespace-nowrap" rel="noopener noreferrer" target="_blank">{dictionary.chrome.source}</a>
-      </div>
-    </div>
     <header class="border-b border-soya-ink/10">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
         <a href={href("/")} class="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
@@ -149,17 +143,18 @@ const jsonLd = {
     </main>
 
     <footer class="border-t border-soya-ink/10 text-xs text-soya-ink/60">
-      <div class="mx-auto max-w-6xl px-6 py-6 flex flex-wrap items-center justify-between gap-2">
-        <span>&copy; 2026 SoyaOS Contributors &middot; MIT</span>
-        <span>
+      <div class="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-x-8 gap-y-4 px-6 py-8">
+        <div class="flex flex-wrap gap-x-3 gap-y-1">
+          <span>&copy; 2026 SoyaOS Contributors &middot; MIT</span>
+          {inConsole && <span>{dictionary.chrome.release}</span>}
+        </div>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
           <a href="https://soyaos.ai" class="hover:text-soya-accent">soyaos.ai</a>
-          &middot;
-          <a href={`https://soyaos.ai/${locale}/docs`} class="hover:text-soya-accent">docs</a>
-          &middot;
+          <a href={href("/docs")} class="hover:text-soya-accent">{dictionary.chrome.nav.docs}</a>
+          <a href="https://github.com/soyaos/developer-portal" class="hover:text-soya-accent">{dictionary.chrome.source}</a>
           <a href={href("/terms")} class="hover:text-soya-accent">{dictionary.chrome.terms}</a>
-          &middot;
           <a href={href("/privacy")} class="hover:text-soya-accent">{dictionary.chrome.privacy}</a>
-        </span>
+        </div>
       </div>
     </footer>
   </body>

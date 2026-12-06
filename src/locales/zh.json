@@ -5,7 +5,6 @@
   },
   "chrome": {
     "release": "v0.2.0 稳定版",
-    "serviceBoundary": "免费单区域服务，尽力而为，不提供 SLA。",
     "source": "源代码",
     "nav": {
       "docs": "文档",
