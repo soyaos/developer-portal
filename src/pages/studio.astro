@@ -20,6 +20,9 @@ const text = locale === "zh-hant" ? {
   passed: "成功", failedRun: "失敗", selectOnline: "請選擇在線的 Moon 以試跑或發佈。試跑需要在該節點設定模型。",
   noMoonDrafts: "此 Moon 沒有草稿。", replaceDraft: "工作區已有同名草稿。儲存會覆寫現有內容。要繼續嗎？",
   emptySample: "請輸入用於試跑的測試內容。",
+  previewWaiting: "試跑中，等待模型回應…", previewReceiving: "正在接收模型回應…",
+  previewInterrupted: "試跑串流中斷，請重試。",
+  previewUpgrade: "請更新 Moon，才能使用串流試跑。",
   installed: "查看節點已發佈的 Agent", noInstalled: "該節點尚無已發佈的 Agent。",
 } : locale === "zh" ? {
   agents: "Agent", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
@@ -37,6 +40,9 @@ const text = locale === "zh-hant" ? {
   passed: "成功", failedRun: "失败", selectOnline: "试跑和发布需要选择在线的 Moon。试跑还需要在该节点配置模型。",
   noMoonDrafts: "这个 Moon 没有草稿。", replaceDraft: "工作区已有同名草稿。保存会覆盖现有内容。继续？",
   emptySample: "请输入用于试跑的测试输入。",
+  previewWaiting: "试跑中，等待模型响应…", previewReceiving: "正在接收模型响应…",
+  previewInterrupted: "试跑流中断，请重试。",
+  previewUpgrade: "请更新 Moon，以使用流式试跑。",
   installed: "查看节点已发布的 Agent", noInstalled: "该节点还没有已发布的 Agent。",
 } : {
   agents: "Agents", runs: "Run history", published: "Releases", nodes: "Moon nodes",
@@ -54,6 +60,9 @@ const text = locale === "zh-hant" ? {
   passed: "Succeeded", failedRun: "Failed", selectOnline: "Select an online Moon to run or publish. Previews require a model configured on that node.",
   noMoonDrafts: "This Moon has no drafts.", replaceDraft: "A draft already uses this ID. Saving will replace it. Continue?",
   emptySample: "Enter a test message to run a preview.",
+  previewWaiting: "Waiting for the model…", previewReceiving: "Receiving model output…",
+  previewInterrupted: "The preview stream ended early. Try again.",
+  previewUpgrade: "Update Moon to use streaming previews.",
   installed: "View agents on this node", noInstalled: "No agents are published on this node.",
 };
 const links = [
@@ -127,7 +136,7 @@ const examples = studioExamples[locale];
               </label>
               <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
             </div>
-            <pre id="moon-answer" aria-live="polite" class="whitespace-pre-wrap break-words rounded-lg bg-soya-tofu p-4 text-sm" hidden></pre>
+            <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
           </form>
         </section>
         <section data-studio-panel="runs" class="rounded-xl border border-soya-ink/15 p-5 md:p-7" hidden>

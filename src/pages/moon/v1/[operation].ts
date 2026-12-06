@@ -3,6 +3,7 @@ import { json } from "../../../lib/control-route";
 import type { MoonAction } from "../../../lib/moon-relay";
 import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
+import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
 const validID = /^[a-f0-9-]{36}$/;
@@ -76,7 +77,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       return json({ id: node.id, token });
     }
 
-    if (op === "pull" || op === "result" || op === "unlink") {
+    if (op === "pull" || op === "result" || op === "delta" || op === "unlink") {
       const token = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
       if (!token || !validToken.test(token)) return fail(401, "Moon credentials required.");
       const hash = await digest(token);
@@ -94,12 +95,19 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       }
       if (op === "pull") {
         await db.prepare("UPDATE moon_nodes SET last_seen_at=? WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
-        const command = await stub.take();
+        const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse");
         if (!command) return new Response(null, {status: 204});
         // A disconnected device cannot claim a command from a pending poll.
         const stillPaired = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND token_hash=?")
           .bind(node.id, hash).first();
         return stillPaired ? json({...command, body: JSON.parse(command.body)}) : fail(401, "Moon credential revoked.");
+      }
+      if (op === "delta") {
+        const { id, content } = await readJSON(request, 160 << 10);
+        if (typeof id !== "string" || !validID.test(id) || typeof content !== "string" ||
+            !content || encoder.encode(content).length > 24 << 10) return fail(400, "Invalid preview delta.");
+        if (!await stub.appendDelta(id, content)) return fail(409, "Preview is no longer active.");
+        return new Response(null, {status: 204});
       }
       const { id, status, body } = await readJSON(request, 528 << 10);
       if (typeof id !== "string" || !validID.test(id) || typeof status !== "number" ||
@@ -177,7 +185,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       return json({ id: created.id, code }, { status: 201 });
     }
     if (op !== "revoke" && op !== "command") return fail(404, "Unknown Moon operation.");
-    const { id, action, body } = await readJSON(request, 224 << 10);
+    const { id, action, body, stream } = await readJSON(request, 224 << 10);
     if (typeof id !== "string" || !validID.test(id)) return fail(400, "Invalid Moon ID.");
     const node = await db.prepare("SELECT id, label, token_hash, last_seen_at FROM moon_nodes WHERE id=? AND owner_id=?")
       .bind(id, owner).first<{ id: string; label: string; token_hash: string | null; last_seen_at: number | null }>();
@@ -207,18 +215,16 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     }
     const serialized = JSON.stringify(payload ?? null);
     if (encoder.encode(serialized).length > 48 << 10) return fail(413, "This request is too large for Moon.");
+    const preview = draft && sample !== undefined
+      ? {owner, name: draft.name, nodeLabel: node.label, sample, started: now}
+      : null;
+    if (preview && stream === true) return await stub.dispatchPreview(serialized, preview);
     const result = await stub.dispatch(action as MoonAction, serialized);
     if (result.status === 204 || result.status === 205 || result.status === 304) return fail(502, "Unexpected Moon response.");
     const response = JSON.parse(result.body);
-    if (draft && sample !== undefined) {
+    if (preview) {
       const output = result.status < 300 ? response?.content : response?.error;
-      await db.batch([
-        db.prepare(`INSERT INTO studio_runs(id,owner_id,name,node_label,sample,output,status,duration_ms,created_at)
-          VALUES (?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), owner, draft.name, node.label, sample,
-          typeof output === "string" ? output.slice(0, 12000) : "", result.status, Date.now() - now, Date.now()),
-        db.prepare(`DELETE FROM studio_runs WHERE owner_id=? AND id IN (
-          SELECT id FROM studio_runs WHERE owner_id=? ORDER BY created_at DESC LIMIT -1 OFFSET 20)`).bind(owner, owner),
-      ]);
+      await recordPreview(db, preview, result.status, typeof output === "string" ? output : "");
     }
     if (draft && action === "publish" && result.status < 300) {
       const digest = response?.digest;

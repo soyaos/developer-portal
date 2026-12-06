@@ -58,6 +58,53 @@ function command<T>(action: string, body?: unknown): Promise<T> {
   return api<T>("command", { id: target.value, action, body });
 }
 
+async function runPreview(draft: StudioDraft, sample: string) {
+  answer.textContent = "";
+  answer.hidden = true;
+  if (!sample.trim()) throw new Error(copy.emptySample);
+  message.textContent = copy.previewWaiting;
+  const response = await request("command", { id: target.value, action: "preview", body: {draft, message: sample}, stream: true });
+  if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    await response.body?.cancel();
+    throw new Error(copy.previewInterrupted);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const output = document.createTextNode("");
+  answer.appendChild(output);
+  let buffer = "";
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) throw new Error(copy.previewInterrupted);
+      buffer += value;
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const [event, data] = frame.split("\n");
+        if (event === "event: done") {
+          message.textContent = "";
+          return;
+        }
+        if (event === "event: delta" && data?.startsWith("data: ")) {
+          const {content} = JSON.parse(data.slice(6)) as {content: string};
+          if (answer.hidden) message.textContent = copy.previewReceiving;
+          output.appendData(content);
+          answer.hidden = false;
+        }
+        if (event === "event: error" && data?.startsWith("data: ")) {
+          const {error, status} = JSON.parse(data.slice(6)) as {error: string; status: number};
+          throw new Error(status === 426 ? copy.previewUpgrade : error || copy.previewInterrupted);
+        }
+      }
+      if (buffer.length > 160 << 10) throw new Error(copy.previewInterrupted);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 function showPanel() {
   const panels = [...workspace.querySelectorAll<HTMLElement>("[data-studio-panel]")];
   const requested = location.hash.slice(1);
@@ -304,12 +351,8 @@ editor.addEventListener("submit", (event) => {
   const draft = {name, description, prompt};
   void run(button, async () => {
     if (button?.value === "preview") {
-      answer.hidden = true;
-      if (!sample.trim()) throw new Error(copy.emptySample);
       try {
-        const output = await command<{ content: string }>("preview", {draft, message: sample});
-        answer.textContent = output.content;
-        answer.hidden = false;
+        await runPreview(draft, sample);
       } finally {
         await refreshWorkspace().catch(() => {});
       }

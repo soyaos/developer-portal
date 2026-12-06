@@ -1,61 +1,139 @@
 import { DurableObject } from "cloudflare:workers";
+import { recordPreview, type PreviewRun } from "./studio-preview";
 
 export type MoonAction = "list" | "save" | "preview" | "publish";
-export type MoonCommand = { id: string; action: MoonAction; body: string };
+export type MoonCommand = { id: string; action: MoonAction; body: string; stream?: true };
 export type MoonResult = { status: number; body: string };
 
 type Pending = {
   command: MoonCommand;
   sent: boolean;
-  finish: (result: MoonResult) => void;
+  finish: (result: MoonResult) => void | Promise<void>;
+  delta?: (text: string) => boolean;
 };
-type Poll = (command: MoonCommand | null) => void;
+type Poll = { streaming: boolean; finish: (command: MoonCommand | null) => void };
+
+const busy = { status: 409, body: '{"error":"Moon is busy."}' };
+const upgrade = { status: 426, body: '{"error":"Update Moon to a version that supports streaming previews."}' };
+const timeout = { status: 504, body: '{"error":"Moon did not finish the preview in time."}' };
+const disconnected = { status: 410, body: '{"error":"Moon was disconnected."}' };
+const encoder = new TextEncoder();
 
 // There is one relay per paired node. D1 owns credentials and node ownership.
 // An in-flight request is ephemeral and never re-executed after a relay restart.
-export class MoonRelay extends DurableObject {
+export class MoonRelay extends DurableObject<PortalEnv> {
   private pending?: Pending;
   private poll?: Poll;
 
   dispatch(action: MoonAction, body: string): Promise<MoonResult> {
-    if (this.pending) return Promise.resolve({status: 409, body: '{"error":"Moon is busy."}'});
+    if (this.pending) return Promise.resolve(busy);
     const command = {id: crypto.randomUUID(), action, body};
     return new Promise((resolve) => {
-      const finish = (result: MoonResult) => {
-        clearTimeout(timer);
-        this.pending = undefined;
-        resolve(result);
-      };
-      const timer = setTimeout(() => finish({status: 504, body: '{"error":"Moon did not respond."}'}), 48_000);
-      const poll = this.poll;
-      this.pending = {command, sent: Boolean(poll), finish};
-      poll?.(command);
+      this.start(command, resolve, 48_000);
     });
   }
 
-  take(): Promise<MoonCommand | null> {
+  private start(command: MoonCommand, resolve: Pending["finish"], milliseconds: number, delta?: Pending["delta"]) {
+    const finish: Pending["finish"] = (result) => {
+      if (this.pending?.command.id !== command.id) return;
+      clearTimeout(timer);
+      this.pending = undefined;
+      return resolve(result);
+    };
+    const timer = setTimeout(() => void finish(timeout), milliseconds);
+    const poll = this.poll;
+    const supported = !command.stream || poll?.streaming;
+    this.pending = {command, sent: Boolean(poll && supported), finish, delta};
+    if (poll && supported) poll.finish(command);
+    else if (poll) void finish(upgrade);
+  }
+
+  dispatchPreview(body: string, run: PreviewRun): Response {
+    if (this.pending) return new Response(busy.body, {status: busy.status, headers: {"content-type": "application/json"}});
+    const db = this.env.DB;
+    if (!db) return new Response('{"error":"Moon storage is unavailable."}', {status: 503, headers: {"content-type": "application/json"}});
+    const command: MoonCommand = {id: crypto.randomUUID(), action: "preview", body, stream: true};
+    let canceled = false;
+    let output = "";
+    let bytes = 0;
+    let heartbeat: ReturnType<typeof setInterval>;
+    const relay = this;
+    const stream = new ReadableStream({
+      type: "bytes",
+      start(controller) {
+        const send = (event: string, data: object) =>
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        send("ready", {});
+        heartbeat = setInterval(() => {
+          if (!canceled) controller.enqueue(encoder.encode(": keepalive\n\n"));
+        }, 8000);
+        relay.start(command, async (result) => {
+          clearInterval(heartbeat);
+          const description: unknown = JSON.parse(result.body)?.error;
+          const error = result.status >= 300 ? (typeof description === "string" && description || "Moon preview failed.") : "";
+          try {
+            await recordPreview(db, run, result.status, [output, error].filter(Boolean).join("\n"));
+            if (!canceled) send(error ? "error" : "done", error ? {error, status: result.status} : {});
+          } catch {
+            if (!canceled) send("error", {error: "Could not save the preview history.", status: 503});
+          } finally {
+            if (!canceled) controller.close();
+          }
+        }, 55_000, (text) => {
+          const size = encoder.encode(text).length;
+          if (bytes + size > 128 << 10) {
+            void relay.complete(command.id, {status: 413, body: '{"error":"Moon preview output is too large."}'});
+            return false;
+          }
+          bytes += size;
+          output += text;
+          if (!canceled) send("delta", {content: text});
+          return !canceled;
+        });
+      },
+      cancel() {
+        canceled = true;
+        clearInterval(heartbeat);
+        return relay.complete(command.id, {status: 499, body: '{"error":"Preview canceled."}'}, true);
+      },
+    });
+    return new Response(stream, {headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "private, no-store, no-transform",
+    }});
+  }
+
+  take(streaming = false): Promise<MoonCommand | null> {
     if (this.pending && !this.pending.sent) {
-      this.pending.sent = true;
-      return Promise.resolve(this.pending.command);
+      if (!this.pending.command.stream || streaming) {
+        this.pending.sent = true;
+        return Promise.resolve(this.pending.command);
+      }
+      void this.pending.finish(upgrade);
     }
-    this.poll?.(null);
+    this.poll?.finish(null);
     return new Promise((resolve) => {
-      const finish: Poll = (command) => {
+      const finish = (command: MoonCommand | null) => {
         clearTimeout(timer);
-        if (this.poll === finish) this.poll = undefined;
+        if (this.poll?.finish === finish) this.poll = undefined;
         resolve(command);
       };
       const timer = setTimeout(() => finish(null), 18_000);
-      this.poll = finish;
+      this.poll = {streaming, finish};
     });
   }
 
-  complete(id: string, result: MoonResult): void {
-    if (this.pending?.command.id === id && this.pending.sent) this.pending.finish(result);
+  appendDelta(id: string, content: string): boolean {
+    if (this.pending?.command.id !== id || !this.pending.sent) return false;
+    return this.pending.delta?.(content) ?? false;
   }
 
-  revoke(): void {
-    this.poll?.(null);
-    this.pending?.finish({status: 410, body: '{"error":"Moon was disconnected."}'});
+  async complete(id: string, result: MoonResult, canceled = false): Promise<void> {
+    if (this.pending?.command.id === id && (this.pending.sent || canceled)) await this.pending.finish(result);
+  }
+
+  async revoke(): Promise<void> {
+    this.poll?.finish(null);
+    await this.pending?.finish(disconnected);
   }
 }
