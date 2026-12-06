@@ -7,6 +7,9 @@ export type Locale = (typeof LOCALES)[number];
 export type PortalDictionary = typeof en;
 
 export const DEFAULT_LOCALE: Locale = "zh";
+export const PROTECTED_PATHS = new Set([
+  "/dashboard", "/api-keys", "/playground", "/usage", "/webhook-debugger", "/studio",
+]);
 export const UNSUPPORTED_LOCALE_SEGMENTS = new Set([
   "zh-cn",
   "zh-hans",
@@ -55,7 +58,15 @@ export function localizePath(locale: Locale, pathname: string): string {
   return unlocalized === "/" ? `/${locale}` : `/${locale}${unlocalized}`;
 }
 
-export function negotiateLocale(header: string | null): Locale {
+export function isPrivatePage(pathname: string): boolean {
+  return pathname === "/login" || PROTECTED_PATHS.has(pathname);
+}
+
+export function portalHref(locale: Locale, pathname: string): string {
+  return isPrivatePage(pathname) ? pathname : localizePath(locale, pathname);
+}
+
+export function negotiateLocale(header: string | null, unsupportedFallback: Locale = "en"): Locale {
   const raw = header?.trim() ?? "";
   if (!raw || raw.split(",").every((part) => part.trim().startsWith("*"))) {
     return DEFAULT_LOCALE;
@@ -86,11 +97,11 @@ export function negotiateLocale(header: string | null): Locale {
       tag === "zh-mo" || tag.startsWith("zh-mo-")
     ) return "zh-hant";
     if (
-      tag === "zh" || tag.startsWith("zh-hans-") ||
+      tag === "zh" || tag === "zh-hans" || tag.startsWith("zh-hans-") ||
       tag === "zh-cn" || tag.startsWith("zh-cn-") ||
       tag === "zh-sg" || tag.startsWith("zh-sg-")
     ) return "zh";
     if (tag === "en" || tag.startsWith("en-")) return "en";
   }
-  return "en";
+  return unsupportedFallback;
 }

@@ -8,6 +8,8 @@ import {
   OAUTH_STATE_COOKIE,
 } from "../src/pages/auth/github/start";
 import { POST as logout } from "../src/pages/auth/logout";
+import { POST as changeLocale } from "../src/pages/auth/locale";
+import { LOCALE_COOKIE } from "../src/lib/locale-cookie";
 import { MemoryCookies, routeContext } from "./helpers";
 
 const ENV: PortalEnv = {
@@ -171,7 +173,8 @@ describe("OAuth routes", () => {
       routeContext("https://developer.soyaos.ai/auth/logout?locale=en", cookies, ENV),
     );
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/en/login");
+    expect(response.headers.get("location")).toBe("/login");
+    expect(cookies.values.get(LOCALE_COOKIE)).toBe("en");
     expect(cookies.deletions.has(SESSION_COOKIE)).toBe(true);
     expect(cookies.deletionOptions.get(SESSION_COOKIE)).toMatchObject({
       httpOnly: true,
@@ -272,35 +275,42 @@ describe("auth middleware", () => {
     expect(hidden.status).toBe(404);
   });
 
-  it("redirects an anonymous protected request and preserves a local return path", async () => {
+  it("migrates a localized protected URL while preserving query parameters", async () => {
+    const cookies = new MemoryCookies();
     const response = (await onRequest(
-      routeContext("https://developer.soyaos.ai/en/api-keys?tab=active", new MemoryCookies(), ENV),
+      routeContext("https://developer.soyaos.ai/en/api-keys/?tab=active", cookies, ENV),
       async () => new Response("protected content"),
     )) as Response;
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(
-      "/en/login?returnTo=%2Fen%2Fapi-keys%3Ftab%3Dactive",
-    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/api-keys?tab=active");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(cookies.values.get(LOCALE_COOKIE)).toBe("en");
+    const later = await onRequest(
+      routeContext("https://developer.soyaos.ai/zh/studio", cookies, ENV),
+      async () => new Response("studio"),
+    ) as Response;
+    expect(later.headers.get("location")).toBe("/studio");
+    expect(cookies.values.get(LOCALE_COOKIE)).toBe("en");
   });
 
   it("protects the live Playground behind GitHub sign-in", async () => {
     const response = (await onRequest(
-      routeContext("https://developer.soyaos.ai/zh-hant/playground", new MemoryCookies(), ENV),
+      routeContext("https://developer.soyaos.ai/playground?example=1", new MemoryCookies(), ENV),
       async () => new Response("playground"),
     )) as Response;
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      "/zh-hant/login?returnTo=%2Fzh-hant%2Fplayground",
+      "/login?returnTo=%2Fplayground%3Fexample%3D1",
     );
   });
 
   it("never treats an allowed crawler identity as authentication", async () => {
     const context = routeContext(
-      "https://developer.soyaos.ai/en/api-keys",
+      "https://developer.soyaos.ai/api-keys",
       new MemoryCookies(),
       ENV,
     ) as unknown as { request: Request };
-    context.request = new Request("https://developer.soyaos.ai/en/api-keys", {
+    context.request = new Request("https://developer.soyaos.ai/api-keys", {
       headers: { "user-agent": "GPTBot/1.0" },
     });
     const response = (await onRequest(
@@ -309,7 +319,7 @@ describe("auth middleware", () => {
     )) as Response;
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      "/en/login?returnTo=%2Fen%2Fapi-keys",
+      "/login?returnTo=%2Fapi-keys",
     );
   });
 
@@ -384,7 +394,7 @@ describe("auth middleware", () => {
       createSession({ id: 12345, login: "octocat", name: null, avatarUrl: null }),
       ENV.SESSION_SECRET ?? "",
     );
-    const context = routeContext("https://developer.soyaos.ai/en/api-keys", cookies, ENV);
+    const context = routeContext("https://developer.soyaos.ai/api-keys", cookies, ENV);
     const response = (await onRequest(
       context,
       async () => new Response("protected content", { headers: { vary: "Accept-Encoding" } }),
@@ -407,15 +417,43 @@ describe("auth middleware", () => {
     );
     const response = (await onRequest(
       routeContext(
-        "https://developer.soyaos.ai/en/login?returnTo=%2Fen%2Fapi-keys",
+        "https://developer.soyaos.ai/login?returnTo=%2Fen%2Fapi-keys%3Ftab%3Dactive",
         cookies,
         ENV,
       ),
       async () => new Response("sign-in page"),
     )) as Response;
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/en/api-keys");
+    expect(response.headers.get("location")).toBe("/api-keys?tab=active");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("vary")).toBe("Cookie");
+  });
+});
+
+describe("Portal language preferences", () => {
+  it("uses the saved preference on sign-in and keeps public locales in the URL", async () => {
+    const cookies = new MemoryCookies();
+    function context(path: string, origin = "https://developer.soyaos.ai") {
+      const url = new URL(path, "https://developer.soyaos.ai");
+      return {
+        ...(routeContext(url.href, cookies, ENV) as object),
+        url,
+        request: new Request(url, path.startsWith("/auth/")
+          ? { method: "POST", headers: { origin } }
+          : { headers: { "Accept-Language": "en-US" } }),
+      } as never;
+    }
+    expect((await changeLocale(context("/auth/locale?locale=zh-hant", "https://other.example"))).status).toBe(403);
+    expect((await changeLocale(context("/auth/locale?locale=es"))).status).toBe(400);
+    const render = async () => new Response("page");
+    const first = await onRequest(context("/login"), render) as Response;
+    expect(first.headers.get("content-language")).toBe("en");
+    expect((await changeLocale(context("/auth/locale?locale=zh-hant"))).status).toBe(204);
+    expect(cookies.writes.get(LOCALE_COOKIE)?.options).toMatchObject({path: "/", secure: true, httpOnly: true, sameSite: "lax"});
+    const localized = await onRequest(context("/login"), render) as Response;
+    expect(localized.headers.get("content-language")).toBe("zh-hant");
+    expect(localized.headers.get("cache-control")).toBe("private, no-store");
+    expect(localized.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect((await onRequest(context("/en/docs"), render) as Response).headers.get("content-language")).toBe("en");
   });
 });

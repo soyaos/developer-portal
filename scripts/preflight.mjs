@@ -106,7 +106,7 @@ export async function runProductionPreflight(fetcher = fetch) {
     expectPage(fetcher, "portal-home", `${PORTAL}/en`, [
       'lang="en-US"',
       "v0.2.0 Stable",
-      "/en/playground",
+      "/playground",
       'type="text/markdown"',
       'href="https://developer.soyaos.ai/en.md"',
     ]),

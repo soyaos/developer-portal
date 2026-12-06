@@ -1,32 +1,21 @@
 import type { MiddlewareHandler } from "astro";
-import { sanitizeReturnTo } from "./lib/github-oauth";
+import { portalReturnTo } from "./lib/github-oauth";
 import {
   DEFAULT_LOCALE,
   isLocale,
+  isPrivatePage,
   localizePath,
   negotiateLocale,
+  PROTECTED_PATHS,
   stripLocale,
   UNSUPPORTED_LOCALE_SEGMENTS,
 } from "./lib/i18n";
 import { runtimeEnv } from "./lib/runtime-env";
 import { clearSession, getSession } from "./lib/session";
+import { getPreferredLocale, setPreferredLocale } from "./lib/locale-cookie";
 
-const PROTECTED_PATHS = new Set([
-  "/api-keys",
-  "/playground",
-  "/usage",
-  "/webhook-debugger",
-  "/studio",
-]);
-
-const USER_PAGE_PATHS = new Set([
-  "/",
-  "/docs",
-  "/login",
-  "/terms",
-  "/privacy",
-  ...PROTECTED_PATHS,
-]);
+const PUBLIC_PAGE_PATHS = new Set(["/", "/docs", "/terms", "/privacy"]);
+const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" };
 
 const DISCOVERY_PATHS = new Set(["/robots.txt", "/sitemap.xml", "/llms.txt"]);
 const STATIC_PATH = /^\/(?:_astro\/|favicon\.|logo\.)/;
@@ -69,7 +58,7 @@ function slashlessHtmlPath(hostname: string, pathname: string): string | null {
   const firstSegment = candidate.split("/")[1] ?? "";
   if (!isLocale(firstSegment)) return null;
   const pagePath = stripLocale(candidate, firstSegment) || "/";
-  return USER_PAGE_PATHS.has(pagePath) ? candidate : null;
+  return PUBLIC_PAGE_PATHS.has(pagePath) ? candidate : null;
 }
 
 export const onRequest: MiddlewareHandler = async (context, next) => {
@@ -139,9 +128,25 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
     if (isLocale(firstSegment)) {
       context.locals.locale = firstSegment;
       pathname = stripLocale(rawPathname, firstSegment).replace(/\/$/, "") || "/";
-      if (!USER_PAGE_PATHS.has(pathname)) return withHostPolicy(notFound());
+      if (isPrivatePage(pathname)) {
+        if (!getPreferredLocale(context.cookies)) setPreferredLocale(context.cookies, firstSegment);
+        return new Response(null, {
+          status: 302,
+          headers: { ...PRIVATE_HEADERS, location: withQuery(pathname, context.url) },
+        });
+      }
+      if (!PUBLIC_PAGE_PATHS.has(pathname)) return withHostPolicy(notFound());
       rewriteTarget = withQuery(pathname, context.url);
-    } else if (USER_PAGE_PATHS.has(rawPathname)) {
+    } else if (isPrivatePage(rawPathname)) {
+      context.locals.locale = getPreferredLocale(context.cookies) ??
+        negotiateLocale(context.request.headers.get("accept-language"), DEFAULT_LOCALE);
+      if (rawPathname !== context.url.pathname) {
+        return new Response(null, {
+          status: 308,
+          headers: { ...PRIVATE_HEADERS, location: withQuery(rawPathname, context.url) },
+        });
+      }
+    } else if (PUBLIC_PAGE_PATHS.has(rawPathname)) {
       const locale = negotiateLocale(context.request.headers.get("accept-language"));
       return withHostPolicy(redirect(withQuery(localizePath(locale, rawPathname), context.url)));
     }
@@ -163,35 +168,34 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   }
 
   if (pathname === "/login" && session) {
-    const fallback = `/${context.locals.locale}`;
-    const returnTo = sanitizeReturnTo(context.url.searchParams.get("returnTo"), fallback);
+    const returnTo = portalReturnTo(context.url.searchParams.get("returnTo"));
     return withHostPolicy(new Response(null, {
       status: 303,
       headers: {
-        "cache-control": "private, no-store",
-        location: returnTo === localizePath(context.locals.locale, "/login") ? fallback : returnTo,
+        ...PRIVATE_HEADERS,
+        location: returnTo,
         vary: "Cookie",
       },
     }));
   }
 
   if (PROTECTED_PATHS.has(pathname) && !session) {
-    const returnTo = withQuery(localizePath(context.locals.locale, pathname), context.url);
-    const login = localizePath(context.locals.locale, "/login");
+    const returnTo = withQuery(pathname, context.url);
     return withHostPolicy(new Response(null, {
       status: 303,
       headers: {
-        "cache-control": "no-store",
-        location: `${login}?returnTo=${encodeURIComponent(returnTo)}`,
+        ...PRIVATE_HEADERS,
+        location: `/login?returnTo=${encodeURIComponent(returnTo)}`,
       },
     }));
   }
 
   const response = await next(rewriteTarget);
   response.headers.set("content-language", context.locals.locale);
-  if (session) {
+  if (session || isPrivatePage(pathname)) {
     response.headers.set("cache-control", "private, no-store");
     response.headers.append("vary", "Cookie");
   }
+  if (isPrivatePage(pathname)) response.headers.set("x-robots-tag", PRIVATE_HEADERS["x-robots-tag"]);
   return withHostPolicy(response);
 };

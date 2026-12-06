@@ -4,15 +4,17 @@ import { LOCALES, LOCALE_META, type Locale } from "../lib/i18n";
 interface Props {
   locale: Locale;
   label: string;
+  preference?: boolean;
 }
 
-const { locale, label } = Astro.props;
+const { locale, label, preference = false } = Astro.props;
 ---
 
 <label class="relative inline-flex items-center">
   <span class="sr-only">{label}</span>
   <select
     id="locale-switcher"
+    data-preference={preference ? locale : undefined}
     aria-label={label}
     class="h-9 max-w-36 rounded-md border border-soya-ink/15 bg-soya-paper px-2 text-xs hover:border-soya-accent focus:border-soya-accent focus:outline-none focus:ring-2 focus:ring-soya-accent/30"
   >
@@ -27,10 +29,26 @@ const { locale, label } = Astro.props;
 <script>
   interface LocaleSelect {
     value: string;
+    disabled: boolean;
+    getAttribute(name: string): string | null;
     addEventListener(type: "change", listener: () => void): void;
   }
   const select = document.querySelector("#locale-switcher") as unknown as LocaleSelect | null;
-  select?.addEventListener("change", () => {
+  select?.addEventListener("change", async () => {
+    const previousLocale = select.getAttribute("data-preference");
+    if (previousLocale) {
+      select.disabled = true;
+      try {
+        const response = await fetch("/auth/locale?locale=" + encodeURIComponent(select.value), { method: "POST" });
+        if (!response.ok) throw new Error("Could not set locale");
+        window.location.reload();
+      } catch {
+        select.value = previousLocale;
+      } finally {
+        select.disabled = false;
+      }
+      return;
+    }
     const parts = window.location.pathname.split("/");
     parts[1] = select.value;
     window.location.assign(`${parts.join("/")}${window.location.search}${window.location.hash}`);

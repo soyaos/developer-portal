@@ -2,7 +2,23 @@
 import Base from "../layouts/Base.astro";
 
 const { locale } = Astro.locals;
-const text = locale !== "en" ? {
+const text = locale === "zh-hant" ? {
+  agents: "Agent", runs: "試跑記錄", published: "發佈版本", nodes: "Moon 節點",
+  chooseDraft: "選擇草稿", new: "新增 Agent", slug: "Agent 識別碼", description: "用途",
+  prompt: "系統提示詞", test: "測試輸入", save: "儲存草稿", preview: "試跑",
+  publish: "發佈至 Moon", select: "選擇目標 Moon", online: "在線", offline: "離線", pending: "等待配對",
+  saved: "草稿已儲存", deployed: "Agent 已發佈", failed: "請求失敗", loaded: "草稿已載入，儲存後會同步至工作區。",
+  importFile: "匯入 .spk", importInfo: "支援單提示詞 SoyaPack v0 Agent。", loadMoon: "讀取 Moon 草稿",
+  addNode: "新增自託管節點", name: "節點名稱", add: "取得配對碼", refresh: "重新整理節點",
+  pairing: "在待連結節點的本機 Studio 輸入配對碼。配對碼十分鐘內有效。",
+  guide: "Mac mini 安裝指南", local: "開啟本機 Studio", revoke: "解除連結",
+  confirm: "解除連結會撤銷此 Moon 的遠端存取權。要繼續嗎？", download: "下載 .spk",
+  noRuns: "目前沒有試跑記錄。", noPublications: "目前沒有透過 Cloud Studio 發佈的版本。", noNodes: "尚未新增 Moon 節點。",
+  passed: "成功", failedRun: "失敗", selectOnline: "請選擇在線的 Moon 以試跑或發佈。試跑需要在該節點設定模型。",
+  noMoonDrafts: "此 Moon 沒有草稿。", replaceDraft: "工作區已有同名草稿。儲存會覆寫現有內容。要繼續嗎？",
+  emptySample: "請輸入用於試跑的測試內容。",
+  installed: "查看節點已發佈的 Agent", noInstalled: "該節點尚無已發佈的 Agent。",
+} : locale === "zh" ? {
   agents: "Agent", runs: "试跑记录", published: "发布版本", nodes: "Moon 节点",
   chooseDraft: "选择草稿", new: "新建 Agent", slug: "Agent 标识", description: "用途",
   prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",

@@ -1,18 +1,19 @@
 import type { APIRoute } from "astro";
 import { clearSession } from "../../lib/session";
-import { DEFAULT_LOCALE, isLocale } from "../../lib/i18n";
+import { isLocale } from "../../lib/i18n";
+import { getPreferredLocale, setPreferredLocale } from "../../lib/locale-cookie";
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ cookies, url }) => {
   clearSession(cookies);
-  const requestedLocale = url.searchParams.get("locale") ?? "";
-  const locale = isLocale(requestedLocale) ? requestedLocale : DEFAULT_LOCALE;
+  const requestedLocale = url.searchParams.get("locale");
+  if (!getPreferredLocale(cookies) && isLocale(requestedLocale)) setPreferredLocale(cookies, requestedLocale);
   return new Response(null, {
     status: 303,
     headers: {
-      "cache-control": "no-store",
-      location: `/${locale}/login`,
+      "cache-control": "private, no-store",
+      location: "/login",
     },
   });
 };

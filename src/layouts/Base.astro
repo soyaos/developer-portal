@@ -2,7 +2,8 @@
 import LocaleSwitcher from "../components/LocaleSwitcher.astro";
 import {
   getDictionary,
-  localizePath,
+  isPrivatePage,
+  portalHref,
   LOCALES,
   LOCALE_META,
 } from "../lib/i18n";
@@ -26,7 +27,8 @@ const {
   schemaType = "WebPage",
 } = Astro.props;
 const user = Astro.locals.user;
-const href = (path: string) => localizePath(locale, path);
+const href = (path: string) => portalHref(locale, path);
+const preference = isPrivatePage(Astro.locals.publicPath);
 const cleanPath = path === "/" ? "" : path.replace(/\/$/, "");
 const canonical = `https://developer.soyaos.ai/${locale}${cleanPath}`;
 const markdownAlternate = `${canonical}.md`;
@@ -97,12 +99,13 @@ const jsonLd = {
           <a href={href("/api-keys")} class="hover:text-soya-accent">{dictionary.chrome.nav.apiKeys}</a>
           <a href={href("/playground")} class="hover:text-soya-accent">{dictionary.chrome.nav.playground}</a>
           <a href={href("/usage")} class="hover:text-soya-accent">{dictionary.chrome.nav.usage}</a>
-          <a href={href("/")} class="hover:text-soya-accent">{dictionary.chrome.nav.dashboard}</a>
-          <LocaleSwitcher locale={locale} label={dictionary.chrome.language} />
+          <a href={href("/dashboard")} class="hover:text-soya-accent">{dictionary.chrome.nav.dashboard}</a>
+          <a href={href("/studio")} class="hover:text-soya-accent">Soya Studio</a>
+          <LocaleSwitcher locale={locale} label={dictionary.chrome.language} preference={preference} />
           {user ? (
             <div class="flex items-center gap-3">
               <span class="text-xs text-soya-ink/60">@{user.login}</span>
-              <form method="post" action={`/auth/logout?locale=${locale}`}>
+              <form method="post" action={preference ? "/auth/logout" : `/auth/logout?locale=${locale}`}>
                 <button type="submit" class="rounded-md border border-soya-ink/15 px-3 py-1.5 hover:border-soya-accent">{dictionary.chrome.signOut}</button>
               </form>
             </div>

@@ -3,7 +3,7 @@ import {
   buildAuthorizeUrl,
   createOAuthState,
   oauthCallbackUrl,
-  sanitizeReturnTo,
+  portalReturnTo,
   validateOAuthConfig,
 } from "../../../lib/github-oauth";
 import { runtimeEnv } from "../../../lib/runtime-env";
@@ -35,7 +35,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   try {
     const config = validateOAuthConfig(runtimeEnv());
     const state = createOAuthState();
-    const returnTo = sanitizeReturnTo(url.searchParams.get("returnTo"));
+    const returnTo = portalReturnTo(url.searchParams.get("returnTo"));
     const redirectUri = oauthCallbackUrl(url);
 
     cookies.set(OAUTH_STATE_COOKIE, state, TRANSIENT_COOKIE_OPTIONS);

@@ -5,7 +5,7 @@ import { validateProductionSecretNames } from "../scripts/check-secret-names.mjs
 function productionFetch(overrides = {}) {
   const responses = {
     "GET https://developer.soyaos.ai/en": new Response(
-      '<html lang="en-US">SoyaOS v0.2.0 Stable /en/playground type="text/markdown" href="https://developer.soyaos.ai/en.md"</html>',
+      '<html lang="en-US">SoyaOS v0.2.0 Stable /playground type="text/markdown" href="https://developer.soyaos.ai/en.md"</html>',
     ),
     "GET https://developer.soyaos.ai/en/terms": new Response("Service terms · no SLA"),
     "GET https://developer.soyaos.ai/en/privacy": new Response(

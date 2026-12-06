@@ -1,10 +1,11 @@
 ---
 import Base from "../layouts/Base.astro";
 import { getDictionary, localizePath } from "../lib/i18n";
+import { portalReturnTo } from "../lib/github-oauth";
 
 const locale = Astro.locals.locale;
 const page = getDictionary(locale).login;
-const returnTo = Astro.url.searchParams.get("returnTo") ?? `/${locale}`;
+const returnTo = portalReturnTo(Astro.url.searchParams.get("returnTo"));
 const startUrl = new URL("/auth/github/start", Astro.url);
 startUrl.searchParams.set("returnTo", returnTo);
 ---

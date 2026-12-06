@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { isPrivatePage } from "../src/lib/i18n";
 
 function source(relativePath: string): string {
   return readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
@@ -11,14 +12,13 @@ function englishDictionary(): Record<string, unknown> {
 
 describe("SoyaOS Cloud v0.2.0 stable Portal contract", () => {
   it("protects the Playground and builds navigation from locale-aware links", () => {
-    const middleware = source("src/middleware.ts");
     const layout = source("src/layouts/Base.astro");
-    const home = source("src/pages/index.astro");
+    const home = source("src/components/PortalHome.astro");
 
-    expect(middleware).toContain('"/playground"');
+    expect(isPrivatePage("/playground")).toBe(true);
     expect(layout).toContain('href={href("/playground")}');
     expect(layout).not.toContain('href={href("/webhook-debugger")}');
-    expect(home).toContain("localizePath(locale, card.path)");
+    expect(home).toContain("portalHref(locale, card.path)");
   });
 
   it("keeps raw Playground keys out of browser persistence and logs", () => {

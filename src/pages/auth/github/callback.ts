@@ -4,7 +4,7 @@ import {
   exchangeCode,
   fetchGitHubUser,
   oauthCallbackUrl,
-  sanitizeReturnTo,
+  portalReturnTo,
   validateOAuthConfig,
 } from "../../../lib/github-oauth";
 import { runtimeEnv } from "../../../lib/runtime-env";
@@ -29,7 +29,7 @@ function failure(message: string, status: number): Response {
 
 export const GET: APIRoute = async ({ cookies, url }) => {
   const expectedState = cookies.get(OAUTH_STATE_COOKIE)?.value ?? "";
-  const returnTo = sanitizeReturnTo(cookies.get(OAUTH_RETURN_COOKIE)?.value ?? null);
+  const returnTo = portalReturnTo(cookies.get(OAUTH_RETURN_COOKIE)?.value ?? null);
   cookies.delete(OAUTH_STATE_COOKIE, OAUTH_COOKIE_DELETE_OPTIONS);
   cookies.delete(OAUTH_RETURN_COOKIE, OAUTH_COOKIE_DELETE_OPTIONS);
 

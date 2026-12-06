@@ -1,3 +1,5 @@
+import { isPrivatePage, localeFromPath, stripLocale } from "./i18n";
+
 const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_USER_URL = "https://api.github.com/user";
@@ -77,11 +79,20 @@ export function sanitizeReturnTo(value: string | null, fallback = "/"): string {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
   try {
     const parsed = new URL(value, PRODUCTION_ORIGIN);
-    if (parsed.origin !== PRODUCTION_ORIGIN) return fallback;
+    if (parsed.origin !== PRODUCTION_ORIGIN || parsed.pathname.startsWith("//")) return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return fallback;
   }
+}
+
+export function portalReturnTo(value: string | null): string {
+  const target = new URL(sanitizeReturnTo(value, "/dashboard"), PRODUCTION_ORIGIN);
+  const path = target.pathname.replace(/\/$/, "") || "/";
+  const locale = localeFromPath(path);
+  const unlocalized = locale ? stripLocale(path, locale) : path;
+  if (unlocalized === "/login") return "/dashboard";
+  return isPrivatePage(unlocalized) ? unlocalized + target.search + target.hash : target.pathname + target.search + target.hash;
 }
 
 export function oauthCallbackUrl(requestUrl: URL): string {
