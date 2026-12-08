@@ -1,4 +1,6 @@
 ---
+import StudioOverview from "../components/StudioOverview";
+import { studioOverviewCopy } from "../lib/studio-overview-copy";
 import Base from "../layouts/Base.astro";
 import WorkspaceNav from "../components/WorkspaceNav.astro";
 import { studioExamples } from "../lib/studio-examples";
@@ -66,6 +68,7 @@ const text = locale === "zh-hant" ? {
   installed: "View agents on this node", noInstalled: "No agents are published on this node.",
 };
 const links = [
+  { id: "overview", label: studioOverviewCopy[locale].title },
   { id: "agents", label: text.agents },
   { id: "runs", label: text.runs },
   { id: "releases", label: text.published },
@@ -88,9 +91,9 @@ const examples = studioExamples[locale];
           href: "#" + id,
           label,
           panel: id,
-          current: id === "agents" ? "location" : undefined,
+          current: id === "overview" ? "location" : undefined,
         }))} />
-        <div id="studio-agent-tools">
+        <div id="studio-agent-tools" hidden>
           <div class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
             <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
               <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
@@ -105,7 +108,10 @@ const examples = studioExamples[locale];
         </div>
       </aside>
       <div class="min-w-0">
-        <section data-studio-panel="agents" aria-labelledby="studio-agents-heading">
+        <section data-studio-panel="overview" aria-labelledby="studio-overview-heading">
+          <StudioOverview locale={locale} client:load />
+        </section>
+        <section data-studio-panel="agents" aria-labelledby="studio-agents-heading" hidden>
           <h2 id="studio-agents-heading" class:list={[panelHeading, "mb-3"]}>{text.editor}</h2>
           <fieldset id="studio-examples" data-examples={JSON.stringify(examples)}
             class="mb-5 min-w-0 rounded-xl border border-soya-ink/15 px-4 pb-4">

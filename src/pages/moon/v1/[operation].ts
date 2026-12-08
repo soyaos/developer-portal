@@ -3,6 +3,7 @@ import { json } from "../../../lib/control-route";
 import type { MoonAction } from "../../../lib/moon-relay";
 import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
+import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
 import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
@@ -94,13 +95,21 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
         return new Response(null, {status: 204});
       }
       if (op === "pull") {
-        await db.prepare("UPDATE moon_nodes SET last_seen_at=? WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
+        await db.prepare("UPDATE moon_nodes SET last_seen_at=MAX(COALESCE(last_seen_at,0),?) WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
         const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse");
         if (!command) return new Response(null, {status: 204});
         // A disconnected device cannot claim a command from a pending poll.
         const stillPaired = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND token_hash=?")
           .bind(node.id, hash).first();
-        return stillPaired ? json({...command, body: JSON.parse(command.body)}) : fail(401, "Moon credential revoked.");
+        if (!stillPaired) return fail(401, "Moon credential revoked.");
+        const body = JSON.parse(command.body);
+        if (command.action === "preview") {
+          await db.prepare(`INSERT INTO studio_events(id,owner_id,node_id,kind,created_at,agent)
+            SELECT ?,owner_id,id,'preview-started',?,? FROM moon_nodes WHERE id=? AND token_hash=?
+            ON CONFLICT(id) DO NOTHING`)
+            .bind(command.id, Date.now(), body.draft.name, node.id, hash).run();
+        }
+        return json({...command, body});
       }
       if (op === "delta") {
         const { id, content } = await readJSON(request, 160 << 10);
@@ -121,6 +130,13 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     if (!locals.user) return fail(401, "Sign in to Cloud Studio.");
     if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
     const owner = "github:" + locals.user.githubId;
+    if (op === "overview") {
+      const { cursor = null } = await readJSON(request, 1024);
+      if (cursor !== null && (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0)) {
+        return fail(400, "Invalid event cursor.");
+      }
+      return json(await readStudioOverview(db, owner, now, cursor));
+    }
     if (op === "workspace") {
       const [drafts, runs, publications] = await db.batch([
         db.prepare("SELECT name,description,prompt,sample FROM studio_drafts WHERE owner_id=? ORDER BY updated_at DESC").bind(owner),
@@ -168,7 +184,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
         .bind(owner, now).all<{ id: string; label: string; paired: number; last_seen_at: number | null }>();
       return json({ nodes: nodes.results.map((node) => ({
         id: node.id, label: node.label, paired: Boolean(node.paired),
-        online: Boolean(node.paired && node.last_seen_at && node.last_seen_at > now - 65_000),
+        online: Boolean(node.paired && node.last_seen_at && node.last_seen_at > now - moonHeartbeatTimeout),
       })) });
     }
     if (op === "create") {
@@ -184,8 +200,9 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       if (!created) return fail(409, "Remove an unused Moon before adding another.");
       return json({ id: created.id, code }, { status: 201 });
     }
-    if (op !== "revoke" && op !== "command") return fail(404, "Unknown Moon operation.");
-    const { id, action, body, stream } = await readJSON(request, 224 << 10);
+    if (op !== "revoke" && op !== "command" && op !== "inventory") return fail(404, "Unknown Moon operation.");
+    const { id, action: requestedAction, body, stream } = await readJSON(request, 224 << 10);
+    const action = op === "inventory" ? "list" : requestedAction;
     if (typeof id !== "string" || !validID.test(id)) return fail(400, "Invalid Moon ID.");
     const node = await db.prepare("SELECT id, label, token_hash, last_seen_at FROM moon_nodes WHERE id=? AND owner_id=?")
       .bind(id, owner).first<{ id: string; label: string; token_hash: string | null; last_seen_at: number | null }>();
@@ -196,7 +213,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       await stub.revoke();
       return new Response(null, {status: 204});
     }
-    if (!node.token_hash || !node.last_seen_at || node.last_seen_at <= now - 65_000) return fail(503, "Moon is offline.");
+    if (!node.token_hash || !node.last_seen_at || node.last_seen_at <= now - moonHeartbeatTimeout) return fail(503, "Moon is offline.");
     if (typeof action !== "string" || !actions.includes(action as MoonAction)) return fail(400, "Unsupported Studio action.");
     let draft: StudioDraft | null = null;
     let sample: string | undefined;
@@ -216,12 +233,19 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const serialized = JSON.stringify(payload ?? null);
     if (encoder.encode(serialized).length > 48 << 10) return fail(413, "This request is too large for Moon.");
     const preview = draft && sample !== undefined
-      ? {owner, name: draft.name, nodeLabel: node.label, sample, started: now}
+      ? {owner, name: draft.name, nodeId: node.id, nodeLabel: node.label, sample, started: now}
       : null;
     if (preview && stream === true) return await stub.dispatchPreview(serialized, preview);
     const result = await stub.dispatch(action as MoonAction, serialized);
     if (result.status === 204 || result.status === 205 || result.status === 304) return fail(502, "Unexpected Moon response.");
     const response = JSON.parse(result.body);
+    if (op === "inventory") {
+      if (result.status >= 300) return fail(result.status, "Moon inventory unavailable.");
+      if (!await recordMoonInventory(db, owner, node.id, now, response?.published)) {
+        return fail(502, "Moon did not return a valid inventory.");
+      }
+      return json({ updated: true });
+    }
     if (preview) {
       const output = result.status < 300 ? response?.content : response?.error;
       await recordPreview(db, preview, result.status, typeof output === "string" ? output : "");
@@ -229,9 +253,20 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     if (draft && action === "publish" && result.status < 300) {
       const digest = response?.digest;
       if (typeof digest !== "string" || !validToken.test(digest)) return fail(502, "Moon did not return a publication digest.");
-      await db.prepare(`INSERT INTO studio_publications(id,owner_id,node_id,node_label,name,description,prompt,digest,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,node_id,name,digest) DO NOTHING`)
-        .bind(crypto.randomUUID(), owner, node.id, node.label, draft.name, draft.description, draft.prompt, digest, Date.now()).run();
+      const publishedAt = Date.now();
+      await db.batch([
+        db.prepare(`INSERT INTO studio_publications(id,owner_id,node_id,node_label,name,description,prompt,digest,created_at)
+          VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,node_id,name,digest) DO NOTHING`)
+          .bind(crypto.randomUUID(), owner, node.id, node.label, draft.name, draft.description, draft.prompt, digest, publishedAt),
+        db.prepare(`INSERT INTO studio_events(id,owner_id,node_id,kind,created_at,agent,detail)
+          SELECT ?,owner_id,id,'deployed',?,?,? FROM moon_nodes WHERE id=? AND owner_id=?
+          AND NOT EXISTS (SELECT 1 FROM studio_deployments WHERE owner_id=? AND node_id=? AND name=? AND digest=?)`)
+          .bind(crypto.randomUUID(), publishedAt, draft.name, digest, node.id, owner, owner, node.id, draft.name, digest),
+        db.prepare(`INSERT INTO studio_deployments(owner_id,node_id,name,digest,updated_at)
+          SELECT owner_id,id,?,?,? FROM moon_nodes WHERE id=? AND owner_id=?
+          ON CONFLICT(owner_id,node_id,name) DO UPDATE SET digest=excluded.digest,updated_at=excluded.updated_at`)
+          .bind(draft.name, digest, publishedAt, node.id, owner),
+      ]);
     }
     return json(response, {status: result.status});
   } catch (error) {
