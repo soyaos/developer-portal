@@ -200,6 +200,13 @@
 
 @media (max-width: 1070px) { .runtime-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 650px) { .runtime-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1180px) {
+  .runtime-columns { grid-template-columns: minmax(0, 1fr) clamp(320px, 29%, 440px); }
+  .runtime-branch { flex-basis: clamp(9rem, 12.7vw, 13.5rem); }
+  .runtime-box { padding: 0.7rem; }
+  .runtime-agent { padding-block: 0.06rem; }
+  .runtime-metrics > div { padding-inline: 0.8rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .runtime-overview .runtime-wire i { display: none; }
   .runtime-overview[data-motion="on"] .runtime-moon-node[data-online="true"] .runtime-status::before { animation: none; }

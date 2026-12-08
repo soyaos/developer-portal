@@ -36,6 +36,7 @@ const publicPath = Astro.locals.publicPath;
 const pathLocale = localeFromPath(publicPath);
 const currentPath = pathLocale ? stripLocale(publicPath, pathLocale) : publicPath;
 const preference = isPrivatePage(currentPath);
+const containerWidth = currentPath === "/studio" ? "studio-container" : "max-w-6xl px-6";
 const consoleLinks = [
   { path: "/api-keys", label: dictionary.chrome.nav.apiKeys },
   { path: "/playground", label: dictionary.chrome.nav.playground },
@@ -102,7 +103,7 @@ const jsonLd = {
   </head>
   <body class="min-h-screen flex flex-col font-sans">
     <header class="border-b border-soya-ink/10">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
+      <div class:list={["mx-auto flex flex-wrap items-center gap-x-6 gap-y-3 py-4", containerWidth]}>
         <a href={href("/")} class="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
           <img src="/logo.jpg" alt="" width="32" height="32" class="inline-block rounded-md" />
           <span>SoyaOS</span>
@@ -129,7 +130,7 @@ const jsonLd = {
       </div>
     </header>
 
-    <main class="flex-1 mx-auto w-full max-w-6xl px-6 py-10">
+    <main class:list={["flex-1 mx-auto w-full py-10", containerWidth]}>
       {inConsole ? (
         <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
           <WorkspaceNav label={dictionary.chrome.nav.dashboard} links={consoleLinks.map((link) => ({
@@ -143,7 +144,7 @@ const jsonLd = {
     </main>
 
     <footer class="border-t border-soya-ink/10 text-xs text-soya-ink/60">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-x-8 gap-y-4 px-6 py-8">
+      <div class:list={["mx-auto flex flex-wrap items-baseline justify-between gap-x-8 gap-y-4 py-8", containerWidth]}>
         <div class="flex flex-wrap gap-x-3 gap-y-1">
           <span>&copy; 2026 SoyaOS Contributors &middot; MIT</span>
           {inConsole && <span>{dictionary.chrome.release}</span>}
@@ -161,6 +162,11 @@ const jsonLd = {
 </html>
 
 <style>
+  .studio-container {
+    max-width: 120rem;
+    padding-inline: clamp(24px, 2.2vw, 40px);
+  }
+
   .portal-nav-link[aria-current] {
     font-weight: 600;
     text-decoration: underline;
