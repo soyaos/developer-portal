@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import { expect, it, vi } from "vitest";
 import { handleMoonOperation } from "../src/pages/moon/v1/[operation]";
 import { createSession } from "../src/lib/session";
+import type { StudioOverview } from "../src/lib/studio-overview";
 import { studioExamples } from "../src/lib/studio-examples";
 
 const origin = "https://developer.soyaos.ai";
@@ -129,4 +131,96 @@ it("records preview results and publishes a downloadable SoyaPack only for the M
   const pack = btoa(String.fromCharCode(...new Uint8Array(await download.arrayBuffer())));
   expect(await (await post("import-pack", {pack})).json()).toEqual(draft);
   await post("revoke", {id});
+});
+
+it("reports paired Moons and current deployments, with owner-scoped events and stable offline IDs", async () => {
+  const operator = createSession({id: 3103, login: "overview-owner", name: null, avatarUrl: null});
+  const db = (env as PortalEnv).DB!;
+  async function addMoon(label: string, user = operator) {
+    const {id, code} = await (await post("create", {label}, user)).json() as {id: string; code: string};
+    const {token} = await (await post("pair", {code}, user)).json() as {token: string};
+    return {id, token};
+  }
+  async function publishTo(id: string, token: string, digest: string) {
+    const {name, description, prompt} = studioExamples.en[0];
+    const publication = post("command", {id, action: "publish", body: {name, description, prompt}}, operator);
+    const command = await (await post("pull", {}, operator, token)).json() as {id: string};
+    await post("result", {id: command.id, status: 200, body: {digest}}, operator, token);
+    expect((await publication).status).toBe(200);
+  }
+  const first = await addMoon("First Moon");
+  const second = await addMoon("Second Moon");
+  await post("create", {label: "Pending"}, operator);
+  const foreign = await addMoon("Other owner's Moon", other);
+  const version = "a".repeat(64);
+  await publishTo(first.id, first.token, version);
+  await publishTo(second.id, second.token, version);
+  await publishTo(first.id, first.token, "b".repeat(64));
+  await publishTo(first.id, first.token, version);
+  await publishTo(first.id, first.token, version);
+
+  const response = await post("overview", {}, operator);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  const snapshot = await response.json() as StudioOverview;
+  const deployment = {name: studioExamples.en[0].name, digest: version};
+  expect(snapshot.nodes).toEqual([
+    expect.objectContaining({id: first.id, online: true, deployments: [deployment]}),
+    expect.objectContaining({id: second.id, online: true, deployments: [deployment]}),
+  ]);
+  expect(snapshot.events.filter((event) => event.kind === "deployed")).toHaveLength(4);
+  expect(JSON.stringify(snapshot)).not.toContain(foreign.id);
+  expect(JSON.stringify(snapshot)).not.toContain(studioExamples.en[0].prompt);
+  expect((await post("overview", {cursor: -1}, operator)).status).toBe(400);
+  expect((await post("overview", {}, operator, "", "https://untrusted.example")).status).toBe(403);
+
+  expect((await post("inventory", {id: foreign.id}, operator)).status).toBe(404);
+  const inventory = post("inventory", {id: second.id}, operator);
+  const list = await (await post("pull", {}, operator, second.token)).json() as {id: string; action: string};
+  expect(list.action).toBe("list");
+  await post("result", {id: list.id, status: 200, body: {
+    published: [deployment, {name: "local-agent", digest: version, prompt: "Private Moon prompt"}],
+  }}, operator, second.token);
+  expect(await (await inventory).json()).toEqual({updated: true});
+  const verified = await (await post("overview", {cursor: snapshot.cursor}, operator)).json() as StudioOverview;
+  expect(verified.nodes[1]).toMatchObject({
+    inventoryAt: expect.any(Number),
+    deployments: expect.arrayContaining([deployment, {name: "local-agent", digest: version}]),
+  });
+  expect(JSON.stringify(verified)).not.toContain("Private Moon prompt");
+
+  const lastSeen = Date.now() - 70_000;
+  await db.prepare("UPDATE moon_nodes SET last_seen_at=? WHERE id=?").bind(lastSeen, first.id).run();
+  const offline = await (await post("overview", {cursor: snapshot.cursor}, operator)).json() as StudioOverview;
+  expect(offline.nodes[0]).toMatchObject({online: false, lastSeenAt: lastSeen, deployments: [deployment]});
+  expect(offline.events).toEqual([expect.objectContaining({kind: "offline", node_id: first.id, projected: true})]);
+  expect(offline.cursor).toBe(snapshot.cursor);
+
+  const pull = post("pull", {}, operator, first.token);
+  const next = await vi.waitFor(async () => {
+    const data = await (await post("overview", {cursor: offline.cursor}, operator)).json() as StudioOverview;
+    expect(data.nodes[0].online).toBe(true);
+    return data;
+  });
+  expect(next.events).toEqual([
+    expect.objectContaining({id: offline.events[0].id, kind: "offline", node_id: first.id}),
+    expect.objectContaining({kind: "online", node_id: first.id}),
+  ]);
+  const replay = await (await post("overview", {cursor: next.cursor}, operator)).json() as StudioOverview;
+  expect(replay.events).toEqual([]);
+
+  await db.batch(Array.from({length: 55}, (_, index) => db.prepare(
+    "INSERT INTO studio_events(id,owner_id,node_id,kind,created_at) VALUES (?,?,?,?,?)",
+  ).bind("backlog-" + index, "github:3103", second.id, "online", Date.now() + index)));
+  const backlog = await (await post("overview", {cursor: replay.cursor}, operator)).json() as StudioOverview;
+  expect(backlog.events).toHaveLength(50);
+  expect(backlog.hasMore).toBe(true);
+  const tail = await (await post("overview", {cursor: backlog.cursor}, operator)).json() as StudioOverview;
+  expect(tail.events.map(({id}) => id)).toEqual(Array.from({length: 5}, (_, index) => "backlog-" + (index + 50)));
+  expect(tail.hasMore).toBe(false);
+
+  await post("revoke", {id: first.id}, operator);
+  expect((await pull).status).toBe(204);
+  const revoked = await (await post("overview", {}, operator)).json() as StudioOverview;
+  expect(revoked.nodes.map(({id}) => id)).toEqual([second.id]);
+  expect(revoked.events.every(({node_id}) => node_id === second.id)).toBe(true);
 });
