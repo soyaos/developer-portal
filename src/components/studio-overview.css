@@ -140,14 +140,20 @@
 .runtime-wire {
   position: relative;
   height: 1.45rem;
-  border-top: 1px solid #577b8a;
   background: linear-gradient(#739ba9, #739ba9) center / 1px 100% no-repeat;
 }
 
 .runtime-wire[data-online="false"] { background-image: repeating-linear-gradient(#708895 0 3px, transparent 3px 6px); }
-.runtime-branch:first-child .runtime-wire { border-image: linear-gradient(90deg, transparent 50%, #577b8a 50%) 1; }
-.runtime-branch:last-child .runtime-wire { border-image: linear-gradient(90deg, #577b8a 50%, transparent 50%) 1; }
-.runtime-branch:only-child .runtime-wire { border-image: none; border-color: transparent; }
+.runtime-branch:not(:only-child) .runtime-wire::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 1px;
+  background: #577b8a;
+  content: "";
+}
+.runtime-branch:first-child .runtime-wire::before { inset-inline-start: 50%; }
+.runtime-branch:last-child .runtime-wire::before { inset-inline-end: 50%; }
 .runtime-wire i {
   position: absolute;
   left: calc(50% - 0.2rem);
