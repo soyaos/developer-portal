@@ -9,8 +9,13 @@ const origin = "https://developer.soyaos.ai";
 const owner = createSession({id: 3101, login: "moon-owner", name: null, avatarUrl: null}, Date.now());
 const other = createSession({id: 3102, login: "other-owner", name: null, avatarUrl: null}, Date.now());
 
-function post(operation: string, body: unknown, user = owner, token = "", clientOrigin = origin, streaming = false) {
+function post(operation: string, body: unknown, user = owner, token = "", clientOrigin = origin, streaming = false, project?: string, projects = false) {
   const url = new URL("/moon/v1/" + operation, origin);
+  if (project) url.searchParams.set("project", project);
+  if (operation === "overview-all") {
+    url.searchParams.set("all", "1");
+    operation = "overview";
+  }
   return handleMoonOperation({
     url, params: {operation}, locals: {user},
     request: new Request(url, {
@@ -18,6 +23,7 @@ function post(operation: string, body: unknown, user = owner, token = "", client
       headers: {
         Authorization: "Bearer " + token, Origin: clientOrigin, "Content-Type": "application/json",
         ...(streaming ? {"X-Soya-Moon-Preview": "sse"} : {}),
+        ...(projects ? {"X-Soya-Moon-Projects": "v1"} : {}),
       },
       body: JSON.stringify(body),
     }),
@@ -223,4 +229,94 @@ it("reports paired Moons and current deployments, with owner-scoped events and s
   const revoked = await (await post("overview", {}, operator)).json() as StudioOverview;
   expect(revoked.nodes.map(({id}) => id)).toEqual([second.id]);
   expect(revoked.events.every(({node_id}) => node_id === second.id)).toBe(true);
+});
+
+
+it("provisions one personal project concurrently and keeps its resource IDs across renames", async () => {
+  const user = createSession({id: 3110, login: "new-studio-user", name: null, avatarUrl: null}, Date.now());
+  const requests = await Promise.all(Array.from({length: 6}, () => post("projects", {}, user)));
+  const catalogs = await Promise.all(requests.map((response) => response.json()));
+  expect(catalogs.every((catalog) => JSON.stringify(catalog) === JSON.stringify(catalogs[0]))).toBe(true);
+  const {projects: [project]} = catalogs[0] as {projects: [{id: string; workspaceId: string}]};
+  expect((await post("settings", {workspaceName: "My workspace", projectName: "My agents"}, user, "", origin, false, project.id)).status).toBe(204);
+  const after = await (await post("projects", {}, user)).json();
+  expect(after).toMatchObject({projects: [{...project, workspaceName: "My workspace", name: "My agents"}]});
+});
+
+it("keeps members, publications and runtime events scoped when two projects share a Moon", async () => {
+  const first = await (await post("create-workspace", {name: "Team"})).json() as {id: string};
+  const inProject = (op: string, body: unknown, project = first.id, user = owner) =>
+    post(op, body, user, "", origin, false, project);
+  const second = await (await inProject("create-project", {name: "Private"})).json() as {id: string};
+  expect((await inProject("project-member", {githubId: 3102, granted: true})).status).toBe(204);
+  expect((await inProject("workspace", {}, first.id, other)).status).toBe(200);
+  expect((await inProject("workspace", {}, second.id, other)).status).toBe(404);
+
+  const {id, code} = await (await inProject("create", {label: "Shared"})).json() as {id: string; code: string};
+  const {token} = await (await post("pair", {code})).json() as {token: string};
+  expect((await inProject("project-moon", {id, granted: true}, second.id)).status).toBe(204);
+  expect((await inProject("command", {id, action: "preview"}, first.id, other)).status).toBe(403);
+  const publish = inProject("command", {id, action: "publish", body: {name: "agent", description: "Secret", prompt: "Private prompt"}}, second.id);
+  const command = await (await post("pull", {}, owner, token, origin, false, undefined, true)).json() as {id: string};
+  expect(command).toMatchObject({project: second.id, action: "publish"});
+  const digest = "a".repeat(64);
+  await post("result", {id: command.id, status: 201, body: {digest}}, owner, token);
+  expect((await publish).status).toBe(201);
+
+  const privateOverview = await (await inProject("overview", {}, second.id)).json() as StudioOverview;
+  expect(privateOverview.nodes[0].deployments).toEqual([{name: "agent", digest}]);
+  expect(privateOverview.events.some((event) => event.agent === "agent")).toBe(true);
+  const overview = await (await inProject("overview", {}, first.id, other)).json();
+  expect(overview).toMatchObject({nodes: [{id, deployments: []}], events: []});
+  const aggregate = await (await post("overview-all", {}, other)).json() as StudioOverview;
+  expect(aggregate.nodes.find((node) => node.id === id)?.deployments).toEqual([]);
+  expect(aggregate.events.some((event) => event.projectId === second.id)).toBe(false);
+  const ownerAggregate = await (await post("overview-all", {}, owner)).json() as StudioOverview;
+  expect(ownerAggregate.nodes.find((node) => node.id === id)?.deployments)
+    .toEqual([{name: "agent", digest, projectId: second.id}]);
+  expect(await (await inProject("workspace", {}, first.id, other)).json()).toMatchObject({publications: []});
+  const privateWorkspace = await (await inProject("workspace", {}, second.id)).json() as {publications: [{id: string}]};
+  expect((await inProject("download-pack", {id: privateWorkspace.publications[0].id}, first.id, other)).status).toBe(404);
+
+  const oldPoll = post("pull", {}, owner, token);
+  expect((await inProject("command", {id, action: "list"}, first.id, other)).status).toBe(426);
+  await inProject("revoke", {id});
+  expect((await oldPoll).status).toBe(204);
+});
+
+
+it("limits Studio CLI keys to project discovery and authorized draft writes", async () => {
+  const {key} = await (await post("cli-key", {})).json() as {key: string};
+  function cli(operation: string, body: unknown) {
+    const url = new URL("/moon/v1/" + operation, origin);
+    return handleMoonOperation({
+      url, params: {operation}, locals: {user: null},
+      request: new Request(url, {method: "POST",
+        headers: {Authorization: "Bearer " + key, "Content-Type": "application/json"},
+        body: JSON.stringify(body),
+      }),
+    });
+  }
+  expect((await cli("projects", {})).status).toBe(200);
+  expect((await cli("save-draft", {
+    draft: {name: "terminal-draft", description: "CLI draft", prompt: "Explain the topic."}, sample: "Example",
+  })).status).toBe(200);
+  expect((await cli("workspace", {})).status).toBe(401);
+  expect((await cli("create-workspace", {name: "Team"})).status).toBe(401);
+});
+
+
+it("reserves a workspace preview quota once across concurrent requests", async () => {
+  const {id} = await (await post("create-workspace", {name: "Quota team"})).json() as {id: string};
+  const scope = (operation: string, body: unknown) => post(operation, body, owner, "", origin, false, id);
+  expect((await scope("settings", {workspaceName: "Quota team", projectName: "Agent project", dailyPreviewLimit: 1})).status).toBe(204);
+  const {id: nodeId, code} = await (await scope("create", {label: "Preview Moon"})).json() as {id: string; code: string};
+  const {token} = await (await post("pair", {code})).json() as {token: string};
+  await scope("project-moon", {id: nodeId, granted: true, useModel: true});
+  const {name, description, prompt, sample} = studioExamples.zh[0];
+  const preview = {id: nodeId, action: "preview", body: {draft: {name, description, prompt}, message: sample}};
+  const requests = [scope("command", preview), scope("command", preview)];
+  const command = await (await post("pull", {}, owner, token, origin, false, undefined, true)).json() as {id: string};
+  await post("result", {id: command.id, status: 200, body: {content: "OK"}}, owner, token);
+  expect((await Promise.all(requests)).map(({status}) => status).sort()).toEqual([200, 429]);
 });

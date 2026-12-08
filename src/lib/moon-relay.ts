@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { recordPreview, type PreviewRun } from "./studio-preview";
 
 export type MoonAction = "list" | "save" | "preview" | "publish";
-export type MoonCommand = { id: string; action: MoonAction; body: string; stream?: true };
+export type MoonCommand = { id: string; action: MoonAction; body: string; stream?: true; project?: string };
 export type MoonResult = { status: number; body: string };
 
 type Pending = {
@@ -11,10 +11,10 @@ type Pending = {
   finish: (result: MoonResult) => void | Promise<void>;
   delta?: (text: string) => boolean;
 };
-type Poll = { streaming: boolean; finish: (command: MoonCommand | null) => void };
+type Poll = { streaming: boolean; projects: boolean; finish: (command: MoonCommand | null) => void };
 
 const busy = { status: 409, body: '{"error":"Moon is busy."}' };
-const upgrade = { status: 426, body: '{"error":"Update Moon to a version that supports streaming previews."}' };
+const upgrade = { status: 426, body: '{"error":"Update Moon to a version that supports this Studio operation."}' };
 const timeout = { status: 504, body: '{"error":"Moon did not finish the preview in time."}' };
 const disconnected = { status: 410, body: '{"error":"Moon was disconnected."}' };
 const encoder = new TextEncoder();
@@ -25,9 +25,9 @@ export class MoonRelay extends DurableObject<PortalEnv> {
   private pending?: Pending;
   private poll?: Poll;
 
-  dispatch(action: MoonAction, body: string): Promise<MoonResult> {
+  dispatch(action: MoonAction, body: string, project?: string): Promise<MoonResult> {
     if (this.pending) return Promise.resolve(busy);
-    const command = {id: crypto.randomUUID(), action, body};
+    const command = {id: crypto.randomUUID(), action, body, project};
     return new Promise((resolve) => {
       this.start(command, resolve, 48_000);
     });
@@ -42,17 +42,17 @@ export class MoonRelay extends DurableObject<PortalEnv> {
     };
     const timer = setTimeout(() => void finish(timeout), milliseconds);
     const poll = this.poll;
-    const supported = !command.stream || poll?.streaming;
+    const supported = (!command.stream || poll?.streaming) && (!command.project || poll?.projects);
     this.pending = {command, sent: Boolean(poll && supported), finish, delta};
     if (poll && supported) poll.finish(command);
     else if (poll) void finish(upgrade);
   }
 
-  dispatchPreview(body: string, run: PreviewRun): Response {
+  dispatchPreview(body: string, run: PreviewRun, project?: string): Response {
     if (this.pending) return new Response(busy.body, {status: busy.status, headers: {"content-type": "application/json"}});
     const db = this.env.DB;
     if (!db) return new Response('{"error":"Moon storage is unavailable."}', {status: 503, headers: {"content-type": "application/json"}});
-    const command: MoonCommand = {id: crypto.randomUUID(), action: "preview", body, stream: true};
+    const command: MoonCommand = {id: crypto.randomUUID(), action: "preview", body, stream: true, project};
     let canceled = false;
     let output = "";
     let bytes = 0;
@@ -103,9 +103,9 @@ export class MoonRelay extends DurableObject<PortalEnv> {
     }});
   }
 
-  take(streaming = false): Promise<MoonCommand | null> {
+  take(streaming = false, projects = false): Promise<MoonCommand | null> {
     if (this.pending && !this.pending.sent) {
-      if (!this.pending.command.stream || streaming) {
+      if ((!this.pending.command.stream || streaming) && (!this.pending.command.project || projects)) {
         this.pending.sent = true;
         return Promise.resolve(this.pending.command);
       }
@@ -119,7 +119,7 @@ export class MoonRelay extends DurableObject<PortalEnv> {
         resolve(command);
       };
       const timer = setTimeout(() => finish(null), 18_000);
-      this.poll = {streaming, finish};
+      this.poll = {streaming, projects, finish};
     });
   }
 

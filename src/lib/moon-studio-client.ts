@@ -1,4 +1,5 @@
 import type { StudioDraft } from "./studio-pack";
+import type { StudioProject } from "./studio-projects";
 import type { StudioExample } from "./studio-examples";
 
 type Moon = { id: string; label: string; online: boolean; paired: boolean };
@@ -33,11 +34,14 @@ let nodes: Moon[] = [];
 let drafts: Draft[] = [];
 let moonDrafts: Draft[] = [];
 let working = false;
+const projectId = new URLSearchParams(location.search).get("project");
+const projectQuery = projectId ? "?project=" + encodeURIComponent(projectId) : "";
+let workspaceOwner = false;
 let refreshInProgress = false;
 let editorBaseline = readDraft();
 
 async function request(operation: string, body: unknown): Promise<Response> {
-  const response = await fetch("/moon/v1/" + operation, {
+  const response = await fetch("/moon/v1/" + operation + projectQuery, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body),
@@ -208,6 +212,103 @@ function publicationRow(version: Publication) {
   return item;
 }
 
+function switchProject(id: string) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set("project", id);
+  else url.searchParams.delete("project");
+  location.assign(url);
+}
+
+async function refreshProjects() {
+  const {projects} = await api<{projects: StudioProject[]}>("projects");
+  const project = projects.find((item) => projectId ? item.id === projectId : item.legacyOwner);
+  const selector = element<HTMLSelectElement>("studio-project");
+  selector.replaceChildren(new Option(selector.dataset.all, ""), ...projects.map(({id, name, workspaceName}) => new Option(workspaceName + " / " + name, id)));
+  selector.value = projectId ?? "";
+  selector.disabled = false;
+  selector.onchange = () => switchProject(selector.value);
+  workspaceOwner = project?.role === "owner";
+  pair.hidden = !workspaceOwner;
+  const settings = element<HTMLFormElement>("studio-project-settings");
+  settings.hidden = !workspaceOwner;
+  element("studio-create-project").hidden = !workspaceOwner;
+  element("studio-project-member").hidden = !workspaceOwner || !!project?.legacyOwner;
+  element("studio-project-moon").hidden = !workspaceOwner || !!project?.legacyOwner;
+  if (project) {
+    (settings.elements.namedItem("workspaceName") as HTMLInputElement).value = project.workspaceName;
+    (settings.elements.namedItem("projectName") as HTMLInputElement).value = project.name;
+    (settings.elements.namedItem("dailyPreviewLimit") as HTMLInputElement).value = project.dailyPreviewLimit?.toString() ?? "";
+  }
+  renderNodes();
+  if (workspaceOwner && project && !project.legacyOwner) await refreshProjectAdmin();
+}
+
+async function refreshProjectAdmin() {
+  const {members, moons} = await api<{
+    members: {subject: string; granted: number}[];
+    moons: {id: string; label: string; granted: number; useModel: number | null}[];
+  }>("project-admin");
+  element("studio-project-members").replaceChildren(...members.map(({subject, granted}) => {
+    const value = subject.slice("github:".length);
+    return new Option(granted ? copy.grant : "", value);
+  }));
+  const form = element<HTMLFormElement>("studio-project-moon");
+  const select = element<HTMLSelectElement>("studio-project-moon-id");
+  const selected = select.value;
+  select.replaceChildren(...moons.map(({id, label, granted}) => new Option(
+    granted ? label + " ✓" : label, id,
+  )));
+  if (moons.some(({id}) => id === selected)) select.value = selected;
+  const model = form.elements.namedItem("useModel") as HTMLInputElement;
+  const updateModel = () => {
+    model.checked = !!moons.find(({id}) => id === select.value)?.useModel;
+  };
+  select.onchange = updateModel;
+  updateModel();
+}
+
+for (const [id, operation] of [
+  ["studio-project-settings", "settings"],
+  ["studio-create-workspace", "create-workspace"],
+  ["studio-create-project", "create-project"],
+  ["studio-project-member", "project-member"],
+  ["studio-project-moon", "project-moon"],
+]) {
+  const form = element<HTMLFormElement>(id);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button")!;
+    void run(button, async () => {
+      const data = new FormData(form);
+      const payload = {
+        ...Object.fromEntries(data),
+        ...(data.has("githubId") ? {githubId: Number(data.get("githubId"))} : {}),
+        ...(data.has("granted") ? {
+          granted: data.get("granted") === "true",
+          removeFromWorkspace: data.get("granted") === "workspace",
+        } : {}),
+        ...(operation === "project-moon" ? {useModel: data.has("useModel")} : {}),
+        ...(operation === "settings" ? {dailyPreviewLimit: data.get("dailyPreviewLimit") ? Number(data.get("dailyPreviewLimit")) : null} : {}),
+      };
+      const result = await api<{id: string} | undefined>(operation, payload);
+      if (result?.id) switchProject(result.id);
+      else if (operation === "settings") await refreshProjects();
+      else if (operation === "project-moon") location.reload();
+      else {
+        await refreshProjectAdmin();
+        message.textContent = copy.accessSaved;
+      }
+    });
+  });
+}
+
+element<HTMLButtonElement>("studio-cli-key").addEventListener("click", (event) => {
+  void run(event.currentTarget as HTMLButtonElement, async () => {
+    const {key} = await api<{key: string}>("cli-key");
+    element("studio-cli-key-output").textContent = key;
+  });
+});
+
 async function refreshWorkspace() {
   const result = await api<Workspace>("workspace");
   drafts = result.drafts;
@@ -265,7 +366,13 @@ function renderNodes() {
       item.appendChild(installed);
       item.appendChild(listing);
     }
-    item.appendChild(button);
+    if (workspaceOwner) {
+      const id = document.createElement("code");
+      id.textContent = node.id;
+      id.className = "w-full break-all text-xs";
+      item.appendChild(id);
+      item.appendChild(button);
+    }
     return item;
   }) : [empty(copy.noNodes)]));
   onlineActions();
@@ -375,7 +482,7 @@ editor.addEventListener("submit", (event) => {
 showPanel();
 window.addEventListener("hashchange", showPanel);
 void run(null, async () => {
-  const results = await Promise.allSettled([refreshWorkspace(), refreshNodes()]);
+  const results = await Promise.allSettled([refreshProjects(), refreshWorkspace(), refreshNodes()]);
   const failure = results.find((result) => result.status === "rejected");
   if (failure?.status === "rejected") throw failure.reason;
 });

@@ -67,6 +67,17 @@ const text = locale === "zh-hant" ? {
   previewUpgrade: "Update Moon to use streaming previews.",
   installed: "View agents on this node", noInstalled: "No agents are published on this node.",
 };
+const projectCopy = locale === "en"
+  ? { project: "Project", all: "All projects overview", previewLimit: "Daily preview quota", settings: "Project settings", workspaceName: "Workspace name", projectName: "Project name",
+      rename: "Save names", createWorkspace: "Create workspace", createProject: "Create project",
+      githubId: "GitHub user ID", moonId: "Moon ID", grant: "Grant access", remove: "Revoke access", apply: "Apply", removeMember: "Remove from workspace", accessSaved: "Access updated", cliKey: "Create Studio CLI key", useModel: "Allow the Moon model" }
+  : locale === "zh-hant"
+    ? { project: "專案", all: "所有專案總覽", previewLimit: "每日試跑配額", settings: "專案設定", workspaceName: "工作區名稱", projectName: "專案名稱",
+        rename: "儲存名稱", createWorkspace: "建立工作區", createProject: "建立專案",
+        githubId: "GitHub 使用者 ID", moonId: "Moon ID", grant: "授予存取權", remove: "撤銷存取權", apply: "套用", removeMember: "移出工作區", accessSaved: "已更新存取權", cliKey: "建立 Studio CLI 金鑰", useModel: "允許使用 Moon 模型" }
+    : { project: "项目", all: "所有项目总览", previewLimit: "每日试跑配额", settings: "项目设置", workspaceName: "工作区名称", projectName: "项目名称",
+        rename: "保存名称", createWorkspace: "创建工作区", createProject: "创建项目",
+        githubId: "GitHub 用户 ID", moonId: "Moon ID", grant: "授权", remove: "撤销授权", apply: "应用", removeMember: "移出工作区", accessSaved: "已更新访问权限", cliKey: "创建 Studio CLI 密钥", useModel: "允许使用 Moon 模型" };
 const links = [
   { id: "overview", label: studioOverviewCopy[locale].title },
   { id: "agents", label: text.agents },
@@ -82,11 +93,52 @@ const panelCard = "rounded-xl border border-soya-ink/15 p-5 md:p-7";
 const examples = studioExamples[locale];
 ---
 <Base title="Soya Studio" description={text.agents} noindex>
-  <section id="moon-workspace" data-copy={JSON.stringify(text)}>
+  <section id="moon-workspace" data-copy={JSON.stringify({...text, ...projectCopy})}>
     <h1 class="sr-only">Soya Studio</h1>
     <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden md:ms-52"></p>
     <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[11.5rem_minmax(0,1fr)]">
       <aside class="min-w-0 space-y-4">
+        <label class="grid gap-1 text-sm">{projectCopy.project}
+          <select id="studio-project" class={field} data-all={projectCopy.all} disabled></select>
+        </label>
+        <details class="space-y-3">
+          <summary>{projectCopy.settings}</summary>
+          <form id="studio-project-settings" class="grid gap-2" hidden>
+            <label>{projectCopy.workspaceName}<input name="workspaceName" class={field} maxlength="80" required /></label>
+            <label>{projectCopy.projectName}<input name="projectName" class={field} maxlength="80" required /></label>
+            <label>{projectCopy.previewLimit}<input name="dailyPreviewLimit" class={field} type="number" min="1" step="1" /></label>
+            <button class={button}>{projectCopy.rename}</button>
+          </form>
+          <form id="studio-create-workspace" class="grid gap-2">
+            <label>{projectCopy.workspaceName}<input name="name" class={field} maxlength="80" required /></label>
+            <button class={button}>{projectCopy.createWorkspace}</button>
+          </form>
+          <form id="studio-create-project" class="grid gap-2" hidden>
+            <label>{projectCopy.projectName}<input name="name" class={field} maxlength="80" required /></label>
+            <button class={button}>{projectCopy.createProject}</button>
+          </form>
+          <form id="studio-project-member" class="grid gap-2" hidden>
+            <label>{projectCopy.githubId}<input name="githubId" class={field} inputmode="numeric" pattern="[0-9]+" list="studio-project-members" required /></label>
+            <datalist id="studio-project-members"></datalist>
+            <select name="granted" aria-label={projectCopy.apply} class={field}>
+              <option value="true">{projectCopy.grant}</option>
+              <option value="false">{projectCopy.remove}</option>
+              <option value="workspace">{projectCopy.removeMember}</option>
+            </select>
+            <button class={button}>{projectCopy.apply}</button>
+          </form>
+          <form id="studio-project-moon" class="grid gap-2" hidden>
+            <label>{text.nodes}<select id="studio-project-moon-id" name="id" class={field} required></select></label>
+            <label><input type="checkbox" name="useModel" /> {projectCopy.useModel}</label>
+            <select name="granted" aria-label={projectCopy.apply} class={field}>
+              <option value="true">{projectCopy.grant}</option>
+              <option value="false">{projectCopy.remove}</option>
+            </select>
+            <button class={button}>{projectCopy.apply}</button>
+          </form>
+          <button id="studio-cli-key" type="button" class={button}>{projectCopy.cliKey}</button>
+          <output id="studio-cli-key-output" class="block break-all text-xs"></output>
+        </details>
         <WorkspaceNav label="Soya Studio" links={links.map(({ id, label }) => ({
           href: "#" + id,
           label,
@@ -109,7 +161,7 @@ const examples = studioExamples[locale];
       </aside>
       <div class="min-w-0">
         <section data-studio-panel="overview" aria-labelledby="studio-overview-heading">
-          <StudioOverview locale={locale} client:load />
+          <StudioOverview locale={locale} projectId={Astro.url.searchParams.get("project")} client:load />
         </section>
         <section data-studio-panel="agents" aria-labelledby="studio-agents-heading" hidden>
           <h2 id="studio-agents-heading" class:list={[panelHeading, "mb-3"]}>{text.editor}</h2>

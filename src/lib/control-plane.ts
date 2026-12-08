@@ -223,6 +223,7 @@ export async function createApiKey(
   rawName: string,
   pepper: string,
   now = Date.now(),
+  scopes: readonly string[] = KEY_SCOPES,
 ): Promise<CreatedApiKey> {
   const creationFlag = await db
     .withSession("first-primary")
@@ -266,7 +267,7 @@ export async function createApiKey(
           id, tenant_id, name, key_prefix, secret_digest, scopes_json, created_at
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
       )
-      .bind(id, tenantId, name, prefix, secretDigest, JSON.stringify(KEY_SCOPES), now)
+      .bind(id, tenantId, name, prefix, secretDigest, JSON.stringify(scopes), now)
       .run();
   } catch (error) {
     if (error instanceof Error && error.message.includes("api_key_creation_paused")) {
@@ -291,7 +292,7 @@ export async function createApiKey(
     id,
     name,
     prefix,
-    scopes: [...KEY_SCOPES],
+    scopes: [...scopes],
     createdAt: new Date(now).toISOString(),
     lastUsedAt: null,
     rawKey,

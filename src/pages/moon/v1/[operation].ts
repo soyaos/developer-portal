@@ -1,9 +1,11 @@
 import type { APIContext, APIRoute } from "astro";
+import { ControlPlaneError, createApiKey, ensureTenant, verifyApiKey } from "../../../lib/control-plane";
 import { json } from "../../../lib/control-route";
 import type { MoonAction } from "../../../lib/moon-relay";
 import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
+import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioPreview, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
 import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
@@ -11,6 +13,7 @@ const validID = /^[a-f0-9-]{36}$/;
 const validCode = /^[a-f0-9]{32}$/;
 const validToken = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
+const validName = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value.trim().length <= 80;
 const validSample = (value: unknown): value is string => typeof value === "string" && encoder.encode(value).length <= 8192;
 
 class MoonRequestError extends Error {
@@ -61,7 +64,7 @@ type MoonContext = Pick<APIContext, "request" | "params" | "url"> & { locals: Pi
 
 export async function handleMoonOperation({ request, locals, params, url }: MoonContext): Promise<Response> {
   try {
-    const { DB: db, MOON_RELAY: relay } = runtimeEnv();
+    const { DB: db, MOON_RELAY: relay, API_KEY_PEPPER } = runtimeEnv();
     if (!db || !relay) return fail(503, "Moon service unavailable.");
     const op = params.operation;
     const now = Date.now();
@@ -96,18 +99,25 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       }
       if (op === "pull") {
         await db.prepare("UPDATE moon_nodes SET last_seen_at=MAX(COALESCE(last_seen_at,0),?) WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
-        const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse");
+        const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse",
+          request.headers.get("X-Soya-Moon-Projects") === "v1");
         if (!command) return new Response(null, {status: 204});
         // A disconnected device cannot claim a command from a pending poll.
         const stillPaired = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND token_hash=?")
           .bind(node.id, hash).first();
         if (!stillPaired) return fail(401, "Moon credential revoked.");
+        if (command.project && !await db.prepare(`SELECT 1 FROM studio_project_moons
+          WHERE project_id=? AND node_id=? AND (?=0 OR use_model=1)`)
+          .bind(command.project, node.id, Number(command.action === "preview")).first()) {
+          await stub.complete(command.id, {status: 404, body: '{"error":"Moon authorization revoked."}'});
+          return new Response(null, {status: 204});
+        }
         const body = JSON.parse(command.body);
         if (command.action === "preview") {
           await db.prepare(`INSERT INTO studio_events(id,owner_id,node_id,kind,created_at,agent)
-            SELECT ?,owner_id,id,'preview-started',?,? FROM moon_nodes WHERE id=? AND token_hash=?
+            SELECT ?,COALESCE(?,owner_id),id,'preview-started',?,? FROM moon_nodes WHERE id=? AND token_hash=?
             ON CONFLICT(id) DO NOTHING`)
-            .bind(command.id, Date.now(), body.draft.name, node.id, hash).run();
+            .bind(command.id, command.project ? "project:" + command.project : null, Date.now(), body.draft.name, node.id, hash).run();
         }
         return json({...command, body});
       }
@@ -127,15 +137,145 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       return new Response(null, {status: 204});
     }
 
-    if (!locals.user) return fail(401, "Sign in to Cloud Studio.");
-    if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
-    const owner = "github:" + locals.user.githubId;
+    const pepper = API_KEY_PEPPER?.trim() ?? "";
+    let subject: string;
+    if (locals.user) {
+      if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
+      subject = "github:" + locals.user.githubId;
+      if (op === "cli-key") {
+        const tenant = await ensureTenant(db, locals.user);
+        const key = await createApiKey(db, tenant.id, "Studio CLI", pepper, now, ["studio:draft"]);
+        return json({ key: key.rawKey }, {status: 201});
+      }
+    } else {
+      const raw = request.headers.get("Authorization")?.match(/^Bearer (sk-soya-[A-Za-z0-9_.-]+)$/)?.[1];
+      if (!raw || !pepper || (op !== "projects" && op !== "save-draft")) {
+        return fail(401, "Sign in to Cloud Studio.");
+      }
+      const key = await verifyApiKey(db, raw, pepper, now);
+      const identity = key?.tenantId.match(/^tenant_github_(\d+)$/)?.[1];
+      if (!identity || !key?.scopes.includes("studio:draft")) return fail(403, "Studio CLI key required.");
+      subject = "github:" + identity;
+    }
+    const projectId = url.searchParams.get("project");
+    if (projectId !== null && !validID.test(projectId)) return fail(400, "Invalid project ID.");
+    if (projectId === null || op === "projects") await ensurePersonalProject(db, subject);
+    if (op === "projects") return json({ projects: await listStudioProjects(db, subject) });
+    if (op === "create-workspace") {
+      const { name } = await readJSON(request, 1024);
+      if (!validName(name)) return fail(400, "Enter a workspace name of up to 80 characters.");
+      const workspaceId = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      await db.batch([
+        db.prepare("INSERT INTO studio_workspaces(id,name) VALUES (?,?)").bind(workspaceId, name.trim()),
+        db.prepare("INSERT INTO studio_workspace_members(workspace_id,subject,role) VALUES (?,?,'owner')")
+          .bind(workspaceId, subject),
+        db.prepare("INSERT INTO studio_projects(id,workspace_id,name) VALUES (?,?,'Default project')")
+          .bind(id, workspaceId),
+      ]);
+      return json({ id, workspaceId }, {status: 201});
+    }
+    const project = await findStudioProject(db, subject, projectId);
+    if (!project) return fail(404, "Project not found.");
+    const owner = studioProjectOwner(project);
+    const moonOwner = await studioWorkspaceMoonOwner(db, project);
+    const moonFilter = projectMoonFilter(project, moonOwner);
+    if (op === "settings") {
+      if (project.role !== "owner") return fail(403, "Workspace owner required.");
+      const { workspaceName, projectName, dailyPreviewLimit = project.dailyPreviewLimit } = await readJSON(request, 2048);
+      if (!validName(workspaceName) || !validName(projectName)) {
+        return fail(400, "Enter names of up to 80 characters.");
+      }
+      if (dailyPreviewLimit !== null && (typeof dailyPreviewLimit !== "number" ||
+          !Number.isSafeInteger(dailyPreviewLimit) || dailyPreviewLimit < 1)) {
+        return fail(400, "Enter a positive daily preview quota.");
+      }
+      await db.batch([
+        db.prepare("UPDATE studio_workspaces SET name=?,daily_preview_limit=? WHERE id=?")
+          .bind(workspaceName.trim(), dailyPreviewLimit, project.workspaceId),
+        db.prepare("UPDATE studio_projects SET name=? WHERE id=?").bind(projectName.trim(), project.id),
+      ]);
+      return new Response(null, {status: 204});
+    }
+    if (op === "create-project") {
+      if (project.role !== "owner") return fail(403, "Workspace owner required.");
+      const { name } = await readJSON(request, 1024);
+      if (!validName(name)) return fail(400, "Enter a project name of up to 80 characters.");
+      const id = crypto.randomUUID();
+      await db.prepare("INSERT INTO studio_projects(id,workspace_id,name) VALUES (?,?,?)")
+        .bind(id, project.workspaceId, name.trim()).run();
+      return json({ id }, {status: 201});
+    }
+    if (op === "project-admin") {
+      if (project.role !== "owner") return fail(403, "Workspace owner required.");
+      const [members, moons] = await db.batch([
+        db.prepare(`SELECT m.subject,m.role,a.subject IS NOT NULL AS granted
+          FROM studio_workspace_members m LEFT JOIN studio_project_members a
+          ON a.subject=m.subject AND a.project_id=? WHERE m.workspace_id=? ORDER BY m.subject`)
+          .bind(project.id, project.workspaceId),
+        db.prepare(`SELECT n.id,n.label,g.node_id IS NOT NULL AS granted,g.use_model AS useModel
+          FROM moon_nodes n LEFT JOIN studio_project_moons g ON g.node_id=n.id AND g.project_id=?
+          WHERE n.owner_id=? AND (n.token_hash IS NOT NULL OR n.pair_expires_at>?) ORDER BY n.label,n.id`)
+          .bind(project.id, moonOwner, now),
+      ]);
+      return json({ members: members.results, moons: moons.results });
+    }
+    if (op === "project-member") {
+      if (project.role !== "owner" || project.legacyOwner) return fail(403, "Team project owner required.");
+      const { githubId, granted, removeFromWorkspace = false } = await readJSON(request, 1024);
+      if (typeof githubId !== "number" || !Number.isSafeInteger(githubId) || githubId <= 0 ||
+          (typeof granted !== "boolean" || typeof removeFromWorkspace !== "boolean")) {
+        return fail(400, "Enter a GitHub numeric user ID and authorization.");
+      }
+      const member = "github:" + githubId;
+      if (removeFromWorkspace) {
+        if (granted || member === subject) return fail(400, "Select a workspace member to remove.");
+        await db.batch([
+          db.prepare(`DELETE FROM studio_project_members WHERE subject=? AND project_id IN
+            (SELECT id FROM studio_projects WHERE workspace_id=?)`).bind(member, project.workspaceId),
+          db.prepare("DELETE FROM studio_workspace_members WHERE workspace_id=? AND subject=? AND role='member'")
+            .bind(project.workspaceId, member),
+        ]);
+      } else if (granted) {
+        await db.batch([
+          db.prepare(`INSERT INTO studio_workspace_members(workspace_id,subject,role) VALUES (?,?,'member')
+            ON CONFLICT(workspace_id,subject) DO NOTHING`).bind(project.workspaceId, member),
+          db.prepare(`INSERT INTO studio_project_members(project_id,subject) VALUES (?,?)
+            ON CONFLICT(project_id,subject) DO NOTHING`).bind(project.id, member),
+        ]);
+      } else {
+        await db.prepare("DELETE FROM studio_project_members WHERE project_id=? AND subject=?")
+          .bind(project.id, member).run();
+      }
+      return new Response(null, {status: 204});
+    }
+    if (op === "project-moon") {
+      if (project.role !== "owner" || project.legacyOwner) return fail(403, "Project owner required.");
+      const { id, granted, useModel = false } = await readJSON(request, 1024);
+      if (typeof id !== "string" || !validID.test(id) || typeof granted !== "boolean" || typeof useModel !== "boolean") {
+        return fail(400, "Enter a Moon ID and authorization.");
+      }
+      const node = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND owner_id=?").bind(id, moonOwner).first();
+      if (!node) return fail(404, "Moon not found.");
+      if (granted) {
+        await db.prepare(`INSERT INTO studio_project_moons(project_id,node_id,use_model) VALUES (?,?,?)
+          ON CONFLICT(project_id,node_id) DO UPDATE SET use_model=excluded.use_model`).bind(project.id, id, Number(useModel)).run();
+      } else {
+        await db.prepare("DELETE FROM studio_project_moons WHERE project_id=? AND node_id=?").bind(project.id, id).run();
+      }
+      return new Response(null, {status: 204});
+    }
     if (op === "overview") {
       const { cursor = null } = await readJSON(request, 1024);
       if (cursor !== null && (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0)) {
         return fail(400, "Invalid event cursor.");
       }
-      return json(await readStudioOverview(db, owner, now, cursor));
+      const scopes = projectId === null && url.searchParams.get("all") === "1"
+        ? (await listStudioProjects(db, subject)).map((item) => ({
+          id: item.id, owner: studioProjectOwner(item), workspaceId: item.workspaceId,
+        }))
+        : undefined;
+      return json(await readStudioOverview(db, owner, now, cursor, moonFilter, project.legacyOwner ? undefined : project.id, scopes));
     }
     if (op === "workspace") {
       const [drafts, runs, publications] = await db.batch([
@@ -180,45 +320,53 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     }
     if (op === "nodes") {
       const nodes = await db.prepare(`SELECT id, label, token_hash IS NOT NULL AS paired, last_seen_at
-        FROM moon_nodes WHERE owner_id=? AND (token_hash IS NOT NULL OR pair_expires_at>?) ORDER BY label`)
-        .bind(owner, now).all<{ id: string; label: string; paired: number; last_seen_at: number | null }>();
+        FROM moon_nodes n WHERE ${moonFilter.sql} AND (token_hash IS NOT NULL OR pair_expires_at>?) ORDER BY label`)
+        .bind(...moonFilter.args, now).all<{ id: string; label: string; paired: number; last_seen_at: number | null }>();
       return json({ nodes: nodes.results.map((node) => ({
         id: node.id, label: node.label, paired: Boolean(node.paired),
         online: Boolean(node.paired && node.last_seen_at && node.last_seen_at > now - moonHeartbeatTimeout),
       })) });
     }
     if (op === "create") {
+      if (project.role !== "owner") return fail(403, "Workspace owner required.");
       const { label } = await readJSON(request, 1024);
       if (typeof label !== "string" || !label.trim() || label.trim().length > 60) return fail(400, "Enter a Moon name.");
       const id = crypto.randomUUID();
       const code = randomHex(16);
       await db.prepare("DELETE FROM moon_nodes WHERE owner_id=? AND token_hash IS NULL AND pair_expires_at<=?")
-        .bind(owner, now).run();
-      const created = await db.prepare(`INSERT INTO moon_nodes(id,owner_id,label,pair_hash,pair_expires_at)
+        .bind(moonOwner, now).run();
+      const [created] = await db.batch([db.prepare(`INSERT INTO moon_nodes(id,owner_id,label,pair_hash,pair_expires_at)
         SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM moon_nodes WHERE owner_id=?) < 20 RETURNING id`)
-        .bind(id, owner, label.trim(), await digest(code), now + 10 * 60_000, owner).first<{ id: string }>();
-      if (!created) return fail(409, "Remove an unused Moon before adding another.");
-      return json({ id: created.id, code }, { status: 201 });
+        .bind(id, moonOwner, label.trim(), await digest(code), now + 10 * 60_000, moonOwner),
+        db.prepare(`INSERT INTO studio_project_moons(project_id,node_id)
+          SELECT ?,id FROM moon_nodes WHERE id=?`).bind(project.id, id),
+      ]);
+      if (!created.results.length) return fail(409, "Remove an unused Moon before adding another.");
+      return json({ id, code }, { status: 201 });
     }
     if (op !== "revoke" && op !== "command" && op !== "inventory") return fail(404, "Unknown Moon operation.");
     const { id, action: requestedAction, body, stream } = await readJSON(request, 224 << 10);
     const action = op === "inventory" ? "list" : requestedAction;
     if (typeof id !== "string" || !validID.test(id)) return fail(400, "Invalid Moon ID.");
-    const node = await db.prepare("SELECT id, label, token_hash, last_seen_at FROM moon_nodes WHERE id=? AND owner_id=?")
-      .bind(id, owner).first<{ id: string; label: string; token_hash: string | null; last_seen_at: number | null }>();
+    const node = await db.prepare(`SELECT id, label, token_hash, last_seen_at FROM moon_nodes n WHERE id=? AND ${moonFilter.sql}`)
+      .bind(id, ...moonFilter.args).first<{ id: string; label: string; token_hash: string | null; last_seen_at: number | null }>();
     if (!node) return fail(404, "Moon not found.");
     const stub = relay.getByName(node.id);
     if (op === "revoke") {
-      await db.prepare("DELETE FROM moon_nodes WHERE id=? AND owner_id=?").bind(id, owner).run();
+      if (project.role !== "owner") return fail(403, "Workspace owner required.");
+      await db.prepare("DELETE FROM moon_nodes WHERE id=? AND owner_id=?").bind(id, moonOwner).run();
       await stub.revoke();
       return new Response(null, {status: 204});
     }
+    const moonProject = project.legacyOwner ? undefined : project.id;
     if (!node.token_hash || !node.last_seen_at || node.last_seen_at <= now - moonHeartbeatTimeout) return fail(503, "Moon is offline.");
     if (typeof action !== "string" || !actions.includes(action as MoonAction)) return fail(400, "Unsupported Studio action.");
     let draft: StudioDraft | null = null;
     let sample: string | undefined;
     let payload = body;
     if (action === "preview") {
+      if (moonProject && !await db.prepare("SELECT 1 FROM studio_project_moons WHERE project_id=? AND node_id=? AND use_model=1")
+        .bind(moonProject, node.id).first()) return fail(403, "This project cannot use the Moon model.");
       const input = body as { draft?: unknown; message?: unknown } | null | undefined;
       draft = readStudioDraft(input?.draft);
       if (!draft || !validSample(input?.message) || !input.message.trim()) return fail(400, "Enter a valid draft and test message.");
@@ -235,13 +383,16 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const preview = draft && sample !== undefined
       ? {owner, name: draft.name, nodeId: node.id, nodeLabel: node.label, sample, started: now}
       : null;
-    if (preview && stream === true) return await stub.dispatchPreview(serialized, preview);
-    const result = await stub.dispatch(action as MoonAction, serialized);
+    if (preview && project.dailyPreviewLimit !== null && !await reserveStudioPreview(db, project.workspaceId, now)) {
+      return fail(429, "Workspace daily preview quota reached.");
+    }
+    if (preview && stream === true) return await stub.dispatchPreview(serialized, preview, moonProject);
+    const result = await stub.dispatch(action as MoonAction, serialized, moonProject);
     if (result.status === 204 || result.status === 205 || result.status === 304) return fail(502, "Unexpected Moon response.");
     const response = JSON.parse(result.body);
     if (op === "inventory") {
       if (result.status >= 300) return fail(result.status, "Moon inventory unavailable.");
-      if (!await recordMoonInventory(db, owner, node.id, now, response?.published)) {
+      if (!await recordMoonInventory(db, owner, node.id, now, response?.published, moonProject)) {
         return fail(502, "Moon did not return a valid inventory.");
       }
       return json({ updated: true });
@@ -259,18 +410,20 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
           VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,node_id,name,digest) DO NOTHING`)
           .bind(crypto.randomUUID(), owner, node.id, node.label, draft.name, draft.description, draft.prompt, digest, publishedAt),
         db.prepare(`INSERT INTO studio_events(id,owner_id,node_id,kind,created_at,agent,detail)
-          SELECT ?,owner_id,id,'deployed',?,?,? FROM moon_nodes WHERE id=? AND owner_id=?
+          SELECT ?,?,id,'deployed',?,?,? FROM moon_nodes n WHERE id=? AND ${moonFilter.sql}
           AND NOT EXISTS (SELECT 1 FROM studio_deployments WHERE owner_id=? AND node_id=? AND name=? AND digest=?)`)
-          .bind(crypto.randomUUID(), publishedAt, draft.name, digest, node.id, owner, owner, node.id, draft.name, digest),
+          .bind(crypto.randomUUID(), owner, publishedAt, draft.name, digest, node.id, ...moonFilter.args, owner, node.id, draft.name, digest),
         db.prepare(`INSERT INTO studio_deployments(owner_id,node_id,name,digest,updated_at)
-          SELECT owner_id,id,?,?,? FROM moon_nodes WHERE id=? AND owner_id=?
+          SELECT ?,id,?,?,? FROM moon_nodes n WHERE id=? AND ${moonFilter.sql}
           ON CONFLICT(owner_id,node_id,name) DO UPDATE SET digest=excluded.digest,updated_at=excluded.updated_at`)
-          .bind(draft.name, digest, publishedAt, node.id, owner),
+          .bind(owner, draft.name, digest, publishedAt, node.id, ...moonFilter.args),
       ]);
     }
     return json(response, {status: result.status});
   } catch (error) {
-    if (error instanceof MoonRequestError) return json({error: error.message}, {status: error.status});
+    if (error instanceof MoonRequestError || error instanceof ControlPlaneError) {
+      return json({error: error.message}, {status: error.status});
+    }
     console.error("Moon request failed", error instanceof Error ? error.name : "Unknown");
     return json({error: "Moon service temporarily unavailable."}, {status: 503});
   }

@@ -6,7 +6,8 @@ import "./studio-overview.css";
 
 const eventLimit = 100;
 
-export default function StudioOverview({locale}: {locale: Locale}) {
+export default function StudioOverview({locale, projectId}: {locale: Locale; projectId: string | null}) {
+  const query = projectId ? "?project=" + encodeURIComponent(projectId) : "?all=1";
   const text = studioOverviewCopy[locale];
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [disconnected, setDisconnected] = useState(false);
@@ -43,7 +44,7 @@ export default function StudioOverview({locale}: {locale: Locale}) {
       request = timeout;
       const deadline = setTimeout(() => timeout.abort(), 12_000);
       try {
-        const response = await fetch("/moon/v1/overview", {
+        const response = await fetch("/moon/v1/overview" + query, {
           method: "POST", headers: {"Content-Type": "application/json"},
           body: JSON.stringify({cursor}), signal: timeout.signal,
         });
@@ -54,7 +55,8 @@ export default function StudioOverview({locale}: {locale: Locale}) {
         for (const [id, nodeId] of projectedOffline) {
           if (!currentNodes.has(nodeId)) projectedOffline.delete(id);
         }
-        const authorized = recent.filter((event) => currentNodes.has(event.node_id));
+        const authorized = recent.filter((event) => currentNodes.has(event.node_id) &&
+          (!event.projectId || result.projectIds?.includes(event.projectId)));
         const known = new Set(authorized.map(({id}) => id));
         const incoming = result.events.filter((event) => !known.has(event.id) && !projectedOffline.has(event.id));
         for (const event of result.events) {
@@ -144,7 +146,7 @@ export default function StudioOverview({locale}: {locale: Locale}) {
     setChecking(id);
     setCheckFailed(undefined);
     try {
-      const response = await fetch("/moon/v1/inventory", {
+      const response = await fetch("/moon/v1/inventory" + query, {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({id}), signal: AbortSignal.timeout(52_000),
       });
@@ -210,7 +212,7 @@ export default function StudioOverview({locale}: {locale: Locale}) {
                       <strong>{node.label}</strong>
                       <span className="runtime-status" data-state={node.online ? "online" : "offline"}>{node.online ? text.online : text.offline}</span>
                       <span>{text.agentCount(node.deployments.length)}</span>
-                      {node.deployments.slice(0, 3).map(({name}) => <span className="runtime-agent" key={name}>{name}</span>)}
+                      {node.deployments.slice(0, 3).map(({name, projectId}) => <span className="runtime-agent" key={projectId + "/" + name}>{name}</span>)}
                       {node.deployments.length > 3 && <span>{text.more(node.deployments.length - 3)}</span>}
                     </button>
                   </div>)}
@@ -262,12 +264,12 @@ export default function StudioOverview({locale}: {locale: Locale}) {
               <p className="runtime-muted">
                 {selectedMoon.inventoryAt === null ? text.cloudRecords : <>{text.inventory} <time dateTime={new Date(selectedMoon.inventoryAt).toISOString()}>{fullTime.format(selectedMoon.inventoryAt)}</time></>}
               </p>
-              {selectedMoon.online && <button type="button" className="runtime-inventory" disabled={checking !== undefined}
+              {selectedMoon.online && projectId && <button type="button" className="runtime-inventory" disabled={checking !== undefined}
                 onClick={() => void refreshInventory(selectedMoon.id)}>{checking === selectedMoon.id ? text.checking : text.checkInventory}</button>}
               {checkFailed === selectedMoon.id && <p role="status">{text.checkFailed}</p>}
               <h5>{text.records}</h5>
               {selectedMoon.deployments.length ? <ul>
-                {selectedMoon.deployments.map(({name, digest}) => <li key={name}>
+                {selectedMoon.deployments.map(({name, digest, projectId}) => <li key={projectId + "/" + name}>
                   <strong>{name}</strong><code title={digest} aria-label={`${text.version} ${digest}`}>{digest.slice(0, 12)}</code>
                 </li>)}
               </ul> : <p>{text.emptyDeployments}</p>}
