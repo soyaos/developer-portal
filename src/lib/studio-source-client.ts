@@ -223,7 +223,9 @@ export function bindStudioSource(request: SourceRequest) {
     void (async () => {
       try {
         if (mode === "generate") {
-          const result = await (await request("source-generate", data)).json<{name: string; files: SourceFiles} | {error: string}>();
+          const response = await request("source-generate", data);
+          const result = await response.json<{name: string; files: SourceFiles} | {error: string}>()
+            .catch(() => {throw new Error(copy.unavailable);});
           if ("error" in result) throw new Error(result.error);
           imported = null;
           setFiles(result.name, result.files);

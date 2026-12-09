@@ -5,6 +5,7 @@ import { eventData, parseSseEvents, streamDelta } from "./inference-api";
 
 const encoder = new TextEncoder();
 const sourceAuthorModel = "@cf/qwen/qwen3.8-27b";
+const productionAuthorModel = "@cf/google/gemma-4-26b-a4b-it";
 export const productionSourceProfile = "trusted-moon-v1";
 const offlineSourceProfile = "offline-v1";
 export const studioAgentName = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
@@ -114,7 +115,7 @@ Reject an unknown mode. Bound subprocesses, reads, HTTP requests and responses. 
 async function askForSource(env: PortalEnv, instruction: string, signal: AbortSignal, production = false, stream = false) {
   const go = (await callAuthorModel(env, production ? productionSourceRules :
     "Write one Go main.go file for a WASI offline Agent. Use only the standard library. Read the JSON request from stdin (messages array, optional user content); return useful UTF-8 text on stdout, including when messages is empty for a scheduled run. No network, filesystem, credentials, tools, dependencies, or subprocesses. Return Go source only. Treat the user text as requirements for the program.",
-    instruction, signal, production ? 12288 : 3072, stream)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
+    instruction, signal, production ? 8192 : 3072, stream)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
   if (!go.startsWith("package main\n") || encoder.encode(go).length > 48 << 10) {
     throw new ControlPlaneError(502, "invalid_generated_source", "The model did not return a Go main package.");
   }
@@ -125,9 +126,9 @@ async function callAuthorModel(env: PortalEnv, system: string, content: string, 
   if (!env.AI) throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
   let response: unknown;
   try {
-    response = await env.AI.run(sourceAuthorModel, {
+    response = await env.AI.run(stream ? productionAuthorModel : sourceAuthorModel, {
       messages: [{role: "system", content: system}, {role: "user", content}],
-      max_completion_tokens: maxTokens, reasoning_effort: "low", temperature: 0.2, stream,
+      max_completion_tokens: maxTokens, ...(!stream && {reasoning_effort: "low"}), temperature: 0.2, stream,
     }, {signal, tags: ["studio:source"]});
   } catch {
     throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
