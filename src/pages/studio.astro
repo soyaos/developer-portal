@@ -78,6 +78,17 @@ const projectCopy = locale === "en"
     : { project: "项目", all: "所有项目总览", previewLimit: "每日试跑配额", settings: "项目设置", workspaceName: "工作区名称", projectName: "项目名称",
         rename: "保存名称", createWorkspace: "创建工作区", createProject: "创建项目",
         githubId: "GitHub 用户 ID", moonId: "Moon ID", grant: "授权", remove: "撤销授权", apply: "应用", removeMember: "移出工作区", accessSaved: "已更新访问权限", cliKey: "创建 Studio CLI 密钥", useModel: "允许使用 Moon 模型" };
+const chatCopy = locale === "en"
+  ? { heading: "Agent Chat", message: "Message", ask: "Send", status: "Recent runs", report: "Latest report",
+      run: "Run now", confirmRun: "Start this Agent’s scheduled job now? Its configured delivery may run.",
+      newSession: "New conversation", createKey: "Create API key for this Agent", waiting: "Waiting for Moon…", interrupted: "The Chat stream ended early." }
+  : locale === "zh-hant"
+    ? { heading: "Agent 對話", message: "訊息", ask: "傳送", status: "近期執行", report: "最新報告",
+        run: "立即執行", confirmRun: "立即啟動此 Agent 的排程工作？可能會按設定投遞。",
+        newSession: "開始新對話", createKey: "建立此 Agent 的 API 金鑰", waiting: "等待 Moon 回應…", interrupted: "對話串流提前結束。" }
+    : { heading: "Agent 对话", message: "消息", ask: "发送", status: "最近运行", report: "最新报告",
+        run: "立即运行", confirmRun: "立即启动此 Agent 的定时任务？任务可能按现有配置投递。",
+        newSession: "开始新对话", createKey: "创建此 Agent 的 API 密钥", waiting: "等待 Moon 响应…", interrupted: "对话流提前结束。" };
 const links = [
   { id: "overview", label: studioOverviewCopy[locale].title },
   { id: "agents", label: text.agents },
@@ -198,6 +209,27 @@ const examples = studioExamples[locale];
               <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
             </div>
             <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
+          </form>
+          <form id="studio-agent-chat" class:list={[panelCard, "mt-5 grid gap-4"]} data-copy={JSON.stringify(chatCopy)}>
+            <h3 class="text-lg font-semibold">{chatCopy.heading}</h3>
+            <fieldset id="studio-chat-controls" class="grid gap-4">
+              <div class="grid gap-3 md:grid-cols-2">
+                <label class="grid gap-1 text-sm">{text.select}<select id="studio-chat-moon" name="id" class={field} required></select></label>
+                <label class="grid gap-1 text-sm">{text.slug}<input name="agent" class={field} required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" /></label>
+              </div>
+              <label class="grid gap-1 text-sm">{chatCopy.message}<textarea name="message" class={field} rows="3" maxlength="8192"></textarea></label>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" name="mode" value="ask" class={primary}>{chatCopy.ask}</button>
+                <button type="submit" name="mode" value="status" class={button}>{chatCopy.status}</button>
+                <button type="submit" name="mode" value="report" class={button}>{chatCopy.report}</button>
+                <button type="submit" name="mode" value="run" class={button} hidden>{chatCopy.run}</button>
+                <button type="button" id="studio-chat-reset" class={button}>{chatCopy.newSession}</button>
+                <button type="submit" name="mode" value="key" class={button} hidden>{chatCopy.createKey}</button>
+              </div>
+            </fieldset>
+            <p id="studio-chat-status" role="status" class="text-sm"></p>
+            <div id="studio-chat-output" class="grid gap-3 break-words text-sm"></div>
+            <output id="studio-chat-key" class="break-all text-xs"></output>
           </form>
         </section>
         <section data-studio-panel="runs" aria-labelledby="studio-runs-heading" hidden>

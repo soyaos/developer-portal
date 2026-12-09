@@ -17,6 +17,16 @@ function element<T = HTMLElement>(id: string): T {
 
 const workspace = element("moon-workspace");
 const copy = JSON.parse(workspace.dataset.copy ?? "{}") as Record<string, string>;
+const chat = element<HTMLFormElement>("studio-agent-chat");
+const chatTarget = element<HTMLSelectElement>("studio-chat-moon");
+const chatAgent = chat.elements.namedItem("agent") as HTMLInputElement;
+const chatMessage = chat.elements.namedItem("message") as HTMLTextAreaElement;
+const chatOutput = element("studio-chat-output");
+const chatStatus = element("studio-chat-status");
+const chatKey = element("studio-chat-key");
+const chatCopy = JSON.parse(chat.dataset.copy ?? "{}") as Record<string, string>;
+let chatSession: string | null = null;
+let chatHistory: {role: "user" | "assistant"; content: string}[] = [];
 const target = element<HTMLSelectElement>("moon-target");
 const draftSelect = element<HTMLSelectElement>("moon-drafts");
 const moonDraftSelect = element<HTMLSelectElement>("moon-existing-drafts");
@@ -68,40 +78,44 @@ async function runPreview(draft: StudioDraft, sample: string) {
   if (!sample.trim()) throw new Error(copy.emptySample);
   message.textContent = copy.previewWaiting;
   const response = await request("command", { id: target.value, action: "preview", body: {draft, message: sample}, stream: true });
-  if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
-    await response.body?.cancel();
-    throw new Error(copy.previewInterrupted);
-  }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   const output = document.createTextNode("");
   answer.appendChild(output);
+  await consumeMoonStream(response, copy.previewInterrupted, (content) => {
+    if (answer.hidden) message.textContent = copy.previewReceiving;
+    output.appendData(content);
+    answer.hidden = false;
+  }, copy.previewUpgrade);
+  message.textContent = "";
+}
+
+async function consumeMoonStream(response: Response, interrupted: string, delta: (content: string) => void, upgrade?: string) {
+  if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    await response.body?.cancel();
+    throw new Error(interrupted);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   try {
     for (;;) {
       const {done, value} = await reader.read();
-      if (done) throw new Error(copy.previewInterrupted);
+      if (done) throw new Error(interrupted);
       buffer += value;
       let end: number;
       while ((end = buffer.indexOf("\n\n")) >= 0) {
         const frame = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
         const [event, data] = frame.split("\n");
-        if (event === "event: done") {
-          message.textContent = "";
-          return;
-        }
+        if (event === "event: done") return;
         if (event === "event: delta" && data?.startsWith("data: ")) {
           const {content} = JSON.parse(data.slice(6)) as {content: string};
-          if (answer.hidden) message.textContent = copy.previewReceiving;
-          output.appendData(content);
-          answer.hidden = false;
+          delta(content);
         }
         if (event === "event: error" && data?.startsWith("data: ")) {
           const {error, status} = JSON.parse(data.slice(6)) as {error: string; status: number};
-          throw new Error(status === 426 ? copy.previewUpgrade : error || copy.previewInterrupted);
+          throw new Error(status === 426 && upgrade ? upgrade : error || interrupted);
         }
       }
-      if (buffer.length > 160 << 10) throw new Error(copy.previewInterrupted);
+      if (buffer.length > 160 << 10) throw new Error(interrupted);
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -228,6 +242,9 @@ async function refreshProjects() {
   selector.disabled = false;
   selector.onchange = () => switchProject(selector.value);
   workspaceOwner = project?.role === "owner";
+  for (const button of chat.querySelectorAll<HTMLButtonElement>('button[value="run"],button[value="key"]')) {
+    button.hidden = !workspaceOwner;
+  }
   pair.hidden = !workspaceOwner;
   const settings = element<HTMLFormElement>("studio-project-settings");
   settings.hidden = !workspaceOwner;
@@ -330,7 +347,11 @@ function renderNodes() {
     option.disabled = !node.online;
     return option;
   }));
+  const selectedChatMoon = chatTarget.value;
+  chatTarget.replaceChildren(...Array.from(target.options, (option) => option.cloneNode(true) as HTMLOptionElement));
   const online = nodes.filter((node) => node.online);
+  chatTarget.value = online.some(({id}) => id === selectedChatMoon) ? selectedChatMoon : online.length === 1 ? online[0].id : "";
+  if (selectedChatMoon && selectedChatMoon !== chatTarget.value) resetChat();
   target.value = online.some((node) => node.id === selected) ? selected : online.length === 1 ? online[0].id : "";
   if (selected !== target.value) moonDraftSelect.hidden = true;
   element("moon-nodes").replaceChildren(...(nodes.length ? nodes.map((node) => {
@@ -492,3 +513,62 @@ setInterval(() => {
     void refreshNodes().catch(() => {}).finally(() => { refreshInProgress = false; });
   }
 }, 8000);
+
+function resetChat() {
+  chatSession = null;
+  chatHistory = [];
+  chatOutput.replaceChildren();
+  chatStatus.textContent = "";
+  chatKey.textContent = "";
+}
+
+chatTarget.addEventListener("change", resetChat);
+chatAgent.addEventListener("input", resetChat);
+element("studio-chat-reset").addEventListener("click", resetChat);
+chat.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const mode = (event.submitter as HTMLButtonElement | null)?.value || "ask";
+  if (mode === "ask" && !chatMessage.value.trim()) {
+    chatMessage.focus();
+    return;
+  }
+  if (mode === "run" && !window.confirm(chatCopy.confirmRun)) return;
+  const data = {id: chatTarget.value, agent: chatAgent.value, mode, message: chatMessage.value};
+  const controls = element<HTMLFieldSetElement>("studio-chat-controls");
+  controls.disabled = true;
+  chatStatus.textContent = chatCopy.waiting;
+  void (async () => {
+    try {
+      if (mode === "key") {
+        const {key} = await api<{key: string}>("agent-chat-key", data);
+        chatKey.textContent = key;
+        return;
+      }
+      const response = await request("agent-chat", {...data, session: chatSession, history: mode === "ask" ? chatHistory : []});
+      chatSession = response.headers.get("X-Soya-Chat-Session");
+      const output = document.createElement("pre");
+      output.className = "whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4";
+      if (mode === "ask") {
+        const question = document.createElement("p");
+        question.textContent = data.message;
+        chatOutput.appendChild(question);
+      }
+      chatOutput.appendChild(output);
+      const text = output.appendChild(document.createTextNode(""));
+      await consumeMoonStream(response, chatCopy.interrupted, (content) => text.appendData(content));
+      if (mode === "ask") {
+        if (new TextEncoder().encode(text.data).length <= 8192) {
+          chatHistory = [...chatHistory, {role: "user" as const, content: data.message},
+            {role: "assistant" as const, content: text.data}].slice(-4);
+        }
+        chatMessage.value = "";
+      }
+    } catch (error) {
+      chatStatus.textContent = error instanceof Error ? error.message : chatCopy.interrupted;
+      return;
+    } finally {
+      controls.disabled = false;
+      if (chatStatus.textContent === chatCopy.waiting) chatStatus.textContent = "";
+    }
+  })();
+});

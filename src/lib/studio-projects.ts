@@ -66,15 +66,16 @@ export function projectMoonFilter(project: StudioProject, workspaceOwner: string
 }
 
 
-export async function reserveStudioPreview(db: D1Database, workspaceId: string, now: number) {
+export async function reserveStudioModelRequest(db: D1Database, workspaceId: string, now: number, usage: "preview" | "chat" = "preview") {
+  const table = usage === "chat" ? "studio_workspace_chat_usage" : "studio_workspace_preview_usage";
   const day = Math.floor(now / 86_400_000);
   const [reservation] = await db.batch([
-    db.prepare(`INSERT INTO studio_workspace_preview_usage(workspace_id,day,requests)
+    db.prepare(`INSERT INTO ${table}(workspace_id,day,requests)
       SELECT id,?,1 FROM studio_workspaces WHERE id=?
       ON CONFLICT(workspace_id,day) DO UPDATE SET requests=requests+1
       WHERE requests < COALESCE((SELECT daily_preview_limit FROM studio_workspaces WHERE id=?), requests+1)
       RETURNING requests`).bind(day, workspaceId, workspaceId),
-    db.prepare("DELETE FROM studio_workspace_preview_usage WHERE workspace_id=? AND day<?")
+    db.prepare(`DELETE FROM ${table} WHERE workspace_id=? AND day<?`)
       .bind(workspaceId, day - 1),
   ]);
   return !!reservation.results.length;

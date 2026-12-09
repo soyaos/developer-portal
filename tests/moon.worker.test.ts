@@ -320,3 +320,61 @@ it("reserves a workspace preview quota once across concurrent requests", async (
   await post("result", {id: command.id, status: 200, body: {content: "OK"}}, owner, token);
   expect((await Promise.all(requests)).map(({status}) => status).sort()).toEqual([200, 429]);
 });
+
+it("scopes Agent Chat keys and sessions and streams only authorized Moon responses", async () => {
+  const {projects} = await (await post("projects", {})).json<{projects: {id: string}[]}>();
+  const project = projects[0].id;
+  const {code, id} = await (await post("create", {label: "Agent Chat Moon"})).json<{code: string; id: string}>();
+  const {token} = await (await post("pair", {code})).json<{token: string}>();
+  const input = {id, agent: "daily-report", mode: "report"};
+  const keyResponse = await post("agent-chat-key", input, owner, "", origin, false, project);
+  expect(keyResponse.status).toBe(201);
+  const {key} = await keyResponse.json<{key: string}>();
+  const external = (body: unknown, raw = key) => {
+    const url = new URL("/moon/v1/agent-chat?project=" + project, origin);
+    return handleMoonOperation({url, params: {operation: "agent-chat"}, locals: {user: null},
+      request: new Request(url, {method: "POST", headers: {Authorization: "Bearer " + raw}, body: JSON.stringify(body)})});
+  };
+  expect((await post("agent-chat", input, other, "", origin, false, project)).status).toBe(404);
+  expect((await external({...input, agent: "another-agent"})).status).toBe(404);
+  expect((await external({...input, mode: "run"})).status).toBe(403);
+
+  const response = await external(input);
+  const session = response.headers.get("X-Soya-Chat-Session");
+  expect(session).toBeTruthy();
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect((await post("agent-chat", {...input, session}, owner, "", origin, false, project)).status).toBe(404);
+
+  const url = new URL("/moon/v1/pull", origin);
+  const delivery = await handleMoonOperation({url, params: {operation: "pull"}, locals: {user: null},
+    request: new Request(url, {method: "POST", headers: {
+      Authorization: "Bearer " + token, "X-Soya-Moon-Preview": "sse", "X-Soya-Moon-Agent-Chat": "v1",
+    }})});
+  const command = await delivery.json<{id: string}>();
+  expect(command).toMatchObject({action: "agent-chat", stream: true, body: {project, agent: input.agent, mode: "report"}});
+  await post("delta", {id: command.id, content: "Authorized project report"}, owner, token);
+  await post("result", {id: command.id, status: 200, body: {}}, owner, token);
+  expect(await response.text()).toContain('event: delta\ndata: {"content":"Authorized project report"}');
+  expect(await (await post("workspace", {})).json()).not.toMatchObject({runs: expect.arrayContaining([expect.objectContaining({name: input.agent})])});
+});
+
+it("accounts for model Chat separately from Studio previews and rejects an old Moon", async () => {
+  const user = createSession({id: 91402, login: "chat-quota", name: null, avatarUrl: null}, Date.now());
+  const {projects} = await (await post("projects", {}, user)).json<{projects: {id: string; workspaceId: string}[]}>();
+  const project = projects[0];
+  expect((await post("settings", {workspaceName: "Chat", projectName: "Default", dailyPreviewLimit: 1}, user)).status).toBe(204);
+  const {code, id} = await (await post("create", {label: "Old Moon"}, user)).json<{code: string; id: string}>();
+  const {token} = await (await post("pair", {code}, user)).json<{token: string}>();
+  const {name, description, prompt, sample} = studioExamples.zh[0];
+  const poll = post("pull", {}, user, token, origin, true);
+  const first = await post("agent-chat", {id, agent: name, message: sample}, user);
+  expect(await first.text()).toContain('"status":426');
+  expect((await post("agent-chat", {id, agent: name, message: sample}, user)).status).toBe(429);
+  const preview = await post("command", {id, action: "preview", body: {draft: {name, description, prompt}, message: sample}, stream: true}, user);
+  expect(preview.status).toBe(200);
+  const command = await (await poll).json<{id: string}>();
+  await post("result", {id: command.id, status: 200, body: {}}, user, token);
+  expect(await preview.text()).toContain("event: done");
+  expect(await env.DB.prepare("SELECT requests FROM studio_workspace_chat_usage WHERE workspace_id=?")
+    .bind(project.workspaceId).first()).toEqual({requests: 1});
+});

@@ -5,7 +5,7 @@ import type { MoonAction } from "../../../lib/moon-relay";
 import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
-import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioPreview, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
+import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioModelRequest, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
 import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
@@ -100,19 +100,20 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       if (op === "pull") {
         await db.prepare("UPDATE moon_nodes SET last_seen_at=MAX(COALESCE(last_seen_at,0),?) WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
         const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse",
-          request.headers.get("X-Soya-Moon-Projects") === "v1");
+          request.headers.get("X-Soya-Moon-Projects") === "v1",
+          request.headers.get("X-Soya-Moon-Agent-Chat") === "v1");
         if (!command) return new Response(null, {status: 204});
         // A disconnected device cannot claim a command from a pending poll.
         const stillPaired = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND token_hash=?")
           .bind(node.id, hash).first();
         if (!stillPaired) return fail(401, "Moon credential revoked.");
+        const body = JSON.parse(command.body);
         if (command.project && !await db.prepare(`SELECT 1 FROM studio_project_moons
           WHERE project_id=? AND node_id=? AND (?=0 OR use_model=1)`)
-          .bind(command.project, node.id, Number(command.action === "preview")).first()) {
+          .bind(command.project, node.id, Number(command.action === "preview" || (command.action === "agent-chat" && body.mode === "ask"))).first()) {
           await stub.complete(command.id, {status: 404, body: '{"error":"Moon authorization revoked."}'});
           return new Response(null, {status: 204});
         }
-        const body = JSON.parse(command.body);
         if (command.action === "preview") {
           await db.prepare(`INSERT INTO studio_events(id,owner_id,node_id,kind,created_at,agent)
             SELECT ?,COALESCE(?,owner_id),id,'preview-started',?,? FROM moon_nodes WHERE id=? AND token_hash=?
@@ -139,6 +140,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
 
     const pepper = API_KEY_PEPPER?.trim() ?? "";
     let subject: string;
+    let chatKeyId: string | null = null;
     if (locals.user) {
       if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
       subject = "github:" + locals.user.githubId;
@@ -149,12 +151,15 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       }
     } else {
       const raw = request.headers.get("Authorization")?.match(/^Bearer (sk-soya-[A-Za-z0-9_.-]+)$/)?.[1];
-      if (!raw || !pepper || (op !== "projects" && op !== "save-draft")) {
+      if (!raw || !pepper || (op !== "projects" && op !== "save-draft" && op !== "agent-chat")) {
         return fail(401, "Sign in to Cloud Studio.");
       }
       const key = await verifyApiKey(db, raw, pepper, now);
       const identity = key?.tenantId.match(/^tenant_github_(\d+)$/)?.[1];
-      if (!identity || !key?.scopes.includes("studio:draft")) return fail(403, "Studio CLI key required.");
+      if (!identity || !key?.scopes.includes(op === "agent-chat" ? "studio:agent-chat" : "studio:draft")) {
+        return fail(403, "A key with the requested Studio scope is required.");
+      }
+      if (op === "agent-chat") chatKeyId = key.keyId;
       subject = "github:" + identity;
     }
     const projectId = url.searchParams.get("project");
@@ -180,6 +185,64 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const owner = studioProjectOwner(project);
     const moonOwner = await studioWorkspaceMoonOwner(db, project);
     const moonFilter = projectMoonFilter(project, moonOwner);
+    if (op === "agent-chat" || op === "agent-chat-key") {
+      const {id, agent, mode = "ask", message = "", session = null, history = []} = await readJSON(request, 64 << 10);
+      if (typeof id !== "string" || !validID.test(id) || typeof agent !== "string" ||
+          !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(agent)) return fail(400, "Invalid Moon or Agent ID.");
+      if (chatKeyId && !await db.prepare(`SELECT 1 FROM studio_agent_chat_keys
+        WHERE key_id=? AND project_id=? AND node_id=? AND agent=?`)
+        .bind(chatKeyId, project.id, id, agent).first()) return fail(404, "Agent not found.");
+      const node = await db.prepare(`SELECT id,token_hash,last_seen_at FROM moon_nodes n
+        WHERE id=? AND ${moonFilter.sql}`).bind(id, ...moonFilter.args)
+        .first<{token_hash: string | null; last_seen_at: number | null}>();
+      if (!node) return fail(404, "Moon not found.");
+      if (op === "agent-chat-key") {
+        if (!locals.user || project.role !== "owner") return fail(403, "Project owner required.");
+        const tenant = await ensureTenant(db, locals.user);
+        const key = await createApiKey(db, tenant.id, "Agent Chat: " + agent, pepper, now, ["studio:agent-chat"]);
+        await db.prepare("INSERT INTO studio_agent_chat_keys VALUES (?,?,?,?)")
+          .bind(key.id, project.id, id, agent).run();
+        return json({key: key.rawKey, project: project.id, node: id, agent}, {status: 201});
+      }
+      if (!node.token_hash || (node.last_seen_at ?? 0) <= now - moonHeartbeatTimeout) return fail(503, "Moon is offline.");
+      if (mode !== "ask" && mode !== "status" && mode !== "report" && mode !== "run") return fail(400, "Invalid Chat action.");
+      if (mode === "run" && (chatKeyId || project.role !== "owner")) return fail(403, "Project owner session required.");
+      if (!validSample(message) || (mode === "ask" && !message.trim()) ||
+          !Array.isArray(history) || history.length > 8 || history.length % 2 !== 0 ||
+          !history.every((item, index) => item && item.role === (index % 2 ? "assistant" : "user") && validSample(item.content))) {
+        return fail(400, "Invalid Chat message or history.");
+      }
+      if (mode === "ask" && !project.legacyOwner && !await db.prepare(`SELECT 1 FROM studio_project_moons
+        WHERE project_id=? AND node_id=? AND use_model=1`).bind(project.id, id).first()) {
+        return fail(403, "This project cannot use the Moon model.");
+      }
+      const caller = chatKeyId ? "key:" + chatKeyId : subject;
+      if (session !== null) {
+        if (typeof session !== "string" || !validID.test(session)) return fail(400, "Invalid Chat session.");
+        if (!await db.prepare(`SELECT 1 FROM studio_agent_chat_sessions
+          WHERE id=? AND project_id=? AND node_id=? AND agent=? AND caller=? AND expires_at>?`)
+          .bind(session, project.id, id, agent, caller, now).first()) return fail(404, "Chat session not found.");
+      }
+      const payload = JSON.stringify({project: project.id, agent, mode, message,
+        history: history.map(({role, content}) => ({role, content}))});
+      if (encoder.encode(payload).length > 48 << 10) return fail(413, "Chat input is too large.");
+      if (mode === "ask" && !await reserveStudioModelRequest(db, project.workspaceId, now, "chat")) {
+        return fail(429, "Workspace daily Chat quota reached.");
+      }
+      const sessionId = session ?? crypto.randomUUID();
+      if (!session) {
+        await db.batch([
+          db.prepare("DELETE FROM studio_agent_chat_sessions WHERE expires_at<=?").bind(now),
+          db.prepare("INSERT INTO studio_agent_chat_sessions VALUES (?,?,?,?,?,?)")
+            .bind(sessionId, project.id, id, agent, caller, now + 86_400_000),
+        ]);
+      }
+      const response = await relay.getByName(id).dispatchAgentChat(payload, project.legacyOwner ? undefined : project.id);
+      const headers = new Headers(response.headers);
+      headers.set("X-Soya-Chat-Session", sessionId);
+      headers.set("cache-control", "private, no-store, no-transform");
+      return new Response(response.body, {status: response.status, headers});
+    }
     if (op === "settings") {
       if (project.role !== "owner") return fail(403, "Workspace owner required.");
       const { workspaceName, projectName, dailyPreviewLimit = project.dailyPreviewLimit } = await readJSON(request, 2048);
@@ -383,7 +446,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const preview = draft && sample !== undefined
       ? {owner, name: draft.name, nodeId: node.id, nodeLabel: node.label, sample, started: now}
       : null;
-    if (preview && project.dailyPreviewLimit !== null && !await reserveStudioPreview(db, project.workspaceId, now)) {
+    if (preview && project.dailyPreviewLimit !== null && !await reserveStudioModelRequest(db, project.workspaceId, now)) {
       return fail(429, "Workspace daily preview quota reached.");
     }
     if (preview && stream === true) return await stub.dispatchPreview(serialized, preview, moonProject);
