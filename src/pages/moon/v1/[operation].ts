@@ -328,19 +328,29 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     }
     if (op === "settings") {
       if (project.role !== "owner") return fail(403, "Workspace owner required.");
-      const { workspaceName, projectName, dailyPreviewLimit = project.dailyPreviewLimit } = await readJSON(request, 2048);
-      if (!validName(workspaceName) || !validName(projectName)) {
+      const { workspaceName, projectName, dailyPreviewLimit } = await readJSON(request, 2048);
+      if ((workspaceName === undefined && projectName === undefined) ||
+          (workspaceName !== undefined && !validName(workspaceName)) ||
+          (projectName !== undefined && !validName(projectName))) {
         return fail(400, "Enter names of up to 80 characters.");
       }
-      if (dailyPreviewLimit !== null && (typeof dailyPreviewLimit !== "number" ||
+      if (dailyPreviewLimit !== undefined && dailyPreviewLimit !== null && (typeof dailyPreviewLimit !== "number" ||
           !Number.isSafeInteger(dailyPreviewLimit) || dailyPreviewLimit < 1)) {
         return fail(400, "Enter a positive daily preview quota.");
       }
-      await db.batch([
-        db.prepare("UPDATE studio_workspaces SET name=?,daily_preview_limit=? WHERE id=?")
-          .bind(workspaceName.trim(), dailyPreviewLimit, project.workspaceId),
-        db.prepare("UPDATE studio_projects SET name=? WHERE id=?").bind(projectName.trim(), project.id),
-      ]);
+      if (workspaceName === undefined && dailyPreviewLimit !== undefined) {
+        return fail(400, "Set the preview quota in workspace settings.");
+      }
+      const changes: D1PreparedStatement[] = [];
+      if (typeof workspaceName === "string") {
+        changes.push(db.prepare(`UPDATE studio_workspaces SET name=?,
+          daily_preview_limit=CASE WHEN ? THEN ? ELSE daily_preview_limit END WHERE id=?`)
+          .bind(workspaceName.trim(), dailyPreviewLimit !== undefined, dailyPreviewLimit ?? null, project.workspaceId));
+      }
+      if (typeof projectName === "string") {
+        changes.push(db.prepare("UPDATE studio_projects SET name=? WHERE id=?").bind(projectName.trim(), project.id));
+      }
+      await db.batch(changes);
       return new Response(null, {status: 204});
     }
     if (op === "create-project") {

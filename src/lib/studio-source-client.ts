@@ -128,6 +128,7 @@ export function bindStudioSource(request: SourceRequest) {
   const conversation = element<HTMLOListElement>("studio-source-conversation");
   const generate = element<HTMLButtonElement>("studio-source-generate");
   const status = element("studio-source-status");
+  const reviewDraft = element<HTMLButtonElement>("studio-source-review-draft");
   const reviewPanel = element("studio-source-review");
   const publish = element<HTMLButtonElement>("studio-source-publish");
   const rollback = element<HTMLButtonElement>("studio-source-rollback");
@@ -137,6 +138,7 @@ export function bindStudioSource(request: SourceRequest) {
   let imported: Uint8Array<ArrayBuffer> | null = null;
   let reviewed: Review | null = null;
   let owner = false;
+  let choseProfile = false;
   const locationState = new URLSearchParams(location.search);
   const linkedMoon = locationState.get("moon");
   const linkedAgent = locationState.get("source");
@@ -157,6 +159,7 @@ export function bindStudioSource(request: SourceRequest) {
     element("studio-source-unsigned").hidden = !production;
     element("studio-source-permissions").textContent = production ? copy.production : copy.offline;
     rollback.hidden = production || !owner;
+    reviewDraft.disabled = !files;
     const continuing = Boolean(draftAgent) && draftAgent === agent.value.trim();
     conversation.hidden = !production || !continuing || !conversation.childElementCount;
     generate.textContent = production ? (continuing ? copy.followUp : copy.send) : copy.generate;
@@ -271,13 +274,27 @@ export function bindStudioSource(request: SourceRequest) {
     if (event.target === manifest || event.target === go) imported = null;
     if (event.target !== archive) resetReview();
   });
-  profile.addEventListener("change", () => {
+  function clearDraft() {
     files = null;
     draftAgent = "";
     imported = null;
     conversation.replaceChildren();
+    manifest.value = "";
+    go.value = "";
     element("studio-source-files").hidden = true;
+    resetReview();
     renderProfile();
+  }
+
+  profile.addEventListener("change", () => {
+    choseProfile = true;
+    clearDraft();
+  });
+  reviewDraft.addEventListener("click", () => go.focus());
+  instruction.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!controls.disabled && instruction.value.trim()) form.requestSubmit(generate);
   });
   agent.addEventListener("input", renderProfile);
 
@@ -349,6 +366,10 @@ export function bindStudioSource(request: SourceRequest) {
   function targets(nodes: MoonChoice[], isOwner: boolean) {
     owner = isOwner;
     profile.options[1].disabled = !owner;
+    if (owner && !choseProfile && !files && !linkedDigest) {
+      profile.value = productionProfile;
+      choseProfile = true;
+    }
     renderProfile();
     const selected = target.value;
     const online = nodes.filter((node) => node.online);
@@ -357,7 +378,6 @@ export function bindStudioSource(request: SourceRequest) {
     if (selected && selected !== target.value) resetReview();
     if (openedReview || !linkedAgent || !linkedDigest || !linkedMoon || !online.some(({id}) => id === linkedMoon)) return;
     openedReview = true;
-    element<HTMLDetailsElement>("studio-source").open = true;
     target.value = linkedMoon;
     const targetBody = {id: linkedMoon, agent: linkedAgent};
     controls.disabled = true;
@@ -381,13 +401,28 @@ export function bindStudioSource(request: SourceRequest) {
 
   function revision(moon: string, draft: {name: string; files: SourceFiles; diagnostics: unknown; base: string}) {
     imported = null;
-    const section = element<HTMLDetailsElement>("studio-source");
-    section.open = true;
+    const section = element("studio-source");
     target.value = moon;
     setFiles(draft.name, draft.files);
     appendText(copy.diagnostics, JSON.stringify(draft.diagnostics, null, 2));
     section.scrollIntoView({block: "start"});
   }
 
-  return {targets, revision};
+  function hasDraft() {
+    return !!(files || instruction.value.trim() || agent.value.trim());
+  }
+
+  function startDraft() {
+    if (controls.disabled) return false;
+    if (hasDraft() && !window.confirm(copy.resetDraft)) return false;
+    const selectedMoon = target.value;
+    form.reset();
+    target.value = selectedMoon;
+    profile.value = owner ? productionProfile : "offline-v1";
+    status.textContent = "";
+    clearDraft();
+    return true;
+  }
+
+  return {targets, revision, startDraft, hasDraft};
 }

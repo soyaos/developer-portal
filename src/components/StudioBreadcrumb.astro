@@ -1,0 +1,66 @@
+---
+const { copy } = Astro.props;
+const row = "block w-full rounded-md px-3 py-2 text-start text-sm hover:bg-soya-accent/15 focus-visible:bg-soya-accent/15";
+const menus = [
+  { id: "workspace", label: copy.workspace, choices: copy.workspaces, links: [
+    { id: "workspace-projects", label: copy.workspaceProjects },
+    { id: "workspace-members", label: copy.workspaceMembers, owner: true },
+    { id: "workspace-settings", label: copy.workspaceSettings, owner: true },
+    { id: "all-overview", label: copy.all },
+    { id: "create-workspace", label: copy.createWorkspace },
+  ] },
+  { id: "project", label: copy.project, choices: copy.projects, links: [
+    { id: "project-overview", label: copy.projectOverview },
+    { id: "project-settings", label: copy.settings },
+    { id: "create-project", label: copy.createProject, owner: true },
+  ] },
+];
+---
+<nav class="studio-breadcrumb" aria-label={copy.breadcrumb}>
+  {menus.map(({ id, label, choices, links }) => (
+    <div class="studio-crumb" id={`studio-crumb-${id}`}>
+      <button type="button" class="studio-crumb-trigger" aria-label={label} aria-expanded="false"
+        aria-controls={`studio-menu-${id}`} disabled>
+        <span class="truncate">{label}</span><span class="studio-caret" aria-hidden="true"></span>
+      </button>
+      <div class="studio-drawer" id={`studio-menu-${id}`} inert>
+        <div class="studio-drawer-mask">
+          <div class="studio-drawer-content">
+            <p class="px-3 py-1 text-xs font-semibold text-soya-ink/75">{choices}</p>
+            <ul id={`studio-choices-${id}`} class="max-h-48 overflow-y-auto overscroll-contain" data-row-class={row}></ul>
+            <div class="mt-2 grid gap-0.5 border-t border-soya-ink/15 pt-2">
+              {links.map(({ id: action, label, owner }) => (
+                <a href={`#${action}`} class={row} data-studio-destination={action} data-studio-owner={owner ? "" : undefined}>{label}</a>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ))}
+  <span id="studio-crumb-page" class="studio-crumb-page min-w-0 text-sm text-soya-ink/75" aria-current="page"></span>
+</nav>
+
+<style>
+  .studio-breadcrumb { display: flex; align-items: center; gap: .5rem; margin-block-end: 1rem; min-height: 2.75rem; }
+  .studio-crumb { position: relative; display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  .studio-crumb:not([hidden]) + .studio-crumb:not([hidden])::before,
+  .studio-crumb-page:not(:empty)::before { content: "/"; margin-inline-end: .15rem; opacity: .5; }
+  .studio-crumb-page:not(:empty)::before { margin-inline-end: .65rem; }
+  .studio-crumb-trigger { display: flex; align-items: center; gap: .45rem; min-width: 0; padding: .45rem .6rem; border: 1px solid transparent; border-radius: .5rem; font-size: .875rem; font-weight: 600; }
+  .studio-crumb-trigger:not(:disabled) { cursor: pointer; }
+  .studio-crumb-trigger:hover:not(:disabled), .studio-crumb-trigger[aria-expanded="true"] { background: white; border-color: rgb(0 0 0 / .12); }
+  .studio-caret { width: 0; height: 0; flex-shrink: 0; border-inline: .24rem solid transparent; border-top: .31rem solid currentColor; transition: transform .18s ease; }
+  .studio-crumb-trigger[aria-expanded="true"] .studio-caret { transform: rotate(180deg); }
+  .studio-drawer { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; position: absolute; inset-block-start: calc(100% + .35rem); inset-inline-start: 0; z-index: 20; width: min(17rem, calc(100vw - 2rem)); transition: grid-template-rows .19s ease, opacity .16s ease, visibility .19s; }
+  .studio-crumb-trigger[aria-expanded="true"] + .studio-drawer { grid-template-rows: 1fr; visibility: visible; opacity: 1; }
+  .studio-drawer-mask { min-height: 0; overflow: hidden; border-radius: .7rem; box-shadow: 0 10px 26px rgb(25 20 10 / .13); }
+  .studio-drawer-content { padding: .5rem; border-radius: .7rem; border: 1px solid rgb(25 20 10 / .16); background: white; }
+  @media (max-width: 640px) {
+    .studio-breadcrumb { position: relative; }
+    .studio-crumb { position: static; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .studio-drawer, .studio-caret { transition: none; }
+  }
+</style>

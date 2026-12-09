@@ -1,5 +1,6 @@
 import { consumeMoonStream } from "./moon-stream";
 import type { StudioDraft } from "./studio-pack";
+import { bindStudioBreadcrumb, studioProjectUrl, workspaceProject } from "./studio-navigation";
 import type { StudioProject } from "./studio-projects";
 import { bindStudioSource } from "./studio-source-client";
 import type { StudioExample } from "./studio-examples";
@@ -49,6 +50,9 @@ let working = false;
 const projectId = new URLSearchParams(location.search).get("project");
 const projectQuery = projectId ? "?project=" + encodeURIComponent(projectId) : "";
 let workspaceOwner = false;
+let projectCatalogLoaded = false;
+let currentProject: StudioProject | undefined;
+const closeBreadcrumb = bindStudioBreadcrumb(workspace);
 let productionProject: string | undefined;
 let refreshInProgress = false;
 let editorBaseline = readDraft();
@@ -95,10 +99,38 @@ async function runPreview(draft: StudioDraft, sample: string) {
 
 function showPanel() {
   const panels = [...workspace.querySelectorAll<HTMLElement>("[data-studio-panel]")];
-  const requested = location.hash.slice(1);
-  const active = panels.some((panel) => panel.dataset.studioPanel === requested) ? requested : "overview";
-  element("studio-agent-tools").hidden = active !== "agents";
-  for (const panel of panels) panel.hidden = panel.dataset.studioPanel !== active;
+  const hash = location.hash.slice(1);
+  const agentLinks = [...workspace.querySelectorAll<HTMLElement>("[data-agent-view-link]")];
+  const agentView = agentLinks.find((link) => link.getAttribute("href") === location.hash)?.dataset.agentView ?? "conversation";
+  const requested = agentView !== "conversation" ? "agents" : hash.startsWith("project-settings-") ? "project-settings" : hash;
+  const ownerRoute = ["workspace-settings", "workspace-members", "create-project"].includes(requested);
+  const active = panels.some((panel) => panel.dataset.studioPanel === requested)
+    && (!ownerRoute || !projectCatalogLoaded || workspaceOwner) ? requested : "overview";
+  const current = panels.find((panel) => panel.dataset.studioPanel === active);
+  const workspaceRoute = active.startsWith("workspace-") || active === "create-workspace";
+  element("studio-crumb-project").hidden = workspaceRoute;
+  const managementPage = workspaceRoute || active === "project-settings" || active === "create-project";
+  const heading = managementPage ? current?.querySelector("h2")?.textContent : "";
+  element("studio-crumb-page").textContent = heading || (active === "overview" && !projectId ? copy.all : "");
+  for (const panel of panels) panel.hidden = panel !== current;
+  for (const view of workspace.querySelectorAll<HTMLElement>("[data-agent-view]")) {
+    view.hidden = view.dataset.agentView !== agentView;
+  }
+  for (const link of agentLinks) {
+    if (link.dataset.agentView === agentView) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+  element("studio-prompt-target").hidden = agentView !== "prompt" && agentView !== "drafts";
+  const settingsLinks = [...workspace.querySelectorAll<HTMLElement>("[data-project-view-link]:not([hidden])")];
+  const settingsView = (settingsLinks.find((link) => link.getAttribute("href") === "#" + hash) ?? settingsLinks[0])?.dataset.projectViewLink;
+  for (const link of settingsLinks) {
+    const selected = link.dataset.projectViewLink === settingsView;
+    if (selected) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+  for (const id of ["general", "members", "moon", "cli"]) {
+    element("studio-project-section-" + id).hidden = id !== settingsView;
+  }
   for (const link of workspace.querySelectorAll<HTMLElement>("[data-panel]")) {
     if (link.dataset.panel === active) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
@@ -129,10 +161,13 @@ function loadDraft(draft?: Draft) {
   answer.hidden = true;
 }
 
-function loadExample(example: StudioExample) {
+function editorHasChanges() {
   const current = readDraft();
-  if (draftFields.some((field) => current[field] !== editorBaseline[field]) &&
-      !window.confirm(copy.discardEdits)) return;
+  return draftFields.some((field) => current[field] !== editorBaseline[field]);
+}
+
+function loadExample(example: StudioExample) {
+  if (editorHasChanges() && !window.confirm(copy.discardEdits)) return;
 
   let name = example.name;
   for (let suffix = 2; drafts.some((draft) => draft.name === name); suffix += 1) {
@@ -145,9 +180,11 @@ function loadExample(example: StudioExample) {
 }
 
 function importDraft(draft: Draft) {
+  if (editorHasChanges() && !window.confirm(copy.discardEdits)) return;
   if (drafts.some(({ name }) => name === draft.name) && !window.confirm(copy.replaceDraft)) return;
   draftSelect.value = "";
   loadDraft(draft);
+  location.hash = "agents-prompt";
   message.textContent = copy.loaded;
 }
 
@@ -196,51 +233,139 @@ function publicationRow(version: Publication) {
   return item;
 }
 
-function switchProject(id: string) {
-  const url = new URL(location.href);
-  if (id) url.searchParams.set("project", id);
-  else url.searchParams.delete("project");
-  location.assign(url);
+function projectLink(id: string | null, panel?: string) {
+  return studioProjectUrl(new URL(location.href), id, panel);
 }
+
+function setRecentProject(project: StudioProject) {
+  try {
+    localStorage.setItem("studio-recent-project:" + project.workspaceId, project.id);
+  } catch {
+    // Browsing without local storage still allows project switching.
+  }
+}
+
+function recentProject(workspaceId: string) {
+  try {
+    return localStorage.getItem("studio-recent-project:" + workspaceId);
+  } catch {
+    return null;
+  }
+}
+
+function scopeRow(list: HTMLElement, url: URL, label: string, selected = false) {
+  const item = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = url.href;
+  link.dataset.studioScope = "";
+  link.className = list.dataset.rowClass ?? "block rounded-lg border border-soya-ink/15 px-4 py-3 hover:bg-soya-accent/15";
+  link.textContent = label;
+  if (selected) {
+    link.setAttribute("aria-current", "true");
+    link.classList.add("bg-soya-accent/15", "font-semibold");
+    const check = document.createElement("span");
+    check.className = "float-end ms-2";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+    link.insertBefore(check, link.firstChild);
+  }
+  item.appendChild(link);
+  return item;
+}
+
+function renderBreadcrumb(projects: StudioProject[], project: StudioProject | undefined) {
+  for (const [scope, name] of [["workspace", project?.workspaceName], ["project", project?.name]] as const) {
+    const button = element("studio-crumb-" + scope).querySelector("button")!;
+    const label = name ?? copy[scope];
+    button.querySelector("span")!.textContent = label;
+    button.setAttribute("aria-label", name ? copy[scope] + " · " + name : label);
+    button.disabled = scope === "project" && !project;
+  }
+  const workspaceChoices = element("studio-choices-workspace");
+  const workspaceHashes = new Set(["workspace-projects", "workspace-members", "workspace-settings"]);
+  const panel = location.hash.slice(1);
+  const keepPage = ["agents", "agents-prompt", "agents-drafts", "agents-deployed-chat", "runs", "releases", "nodes"].includes(panel);
+  const nextPanel = keepPage ? panel : "overview";
+  const workspaces = new Map(projects.map((item) => [item.workspaceId, item.workspaceName]));
+  workspaceChoices.replaceChildren(...[...workspaces].map(([id, name]) => {
+    const selected = id === project?.workspaceId;
+    const next = workspaceProject(projects, id, recentProject(id));
+    return scopeRow(workspaceChoices, projectLink(selected ? projectId : next?.id ?? null,
+      selected && workspaceHashes.has(panel) ? panel : nextPanel), name, selected);
+  }));
+  const projectChoices = element("studio-choices-project");
+  const projectList = element("studio-workspace-project-list");
+  const scoped = projects.filter((item) => item.workspaceId === project?.workspaceId);
+  projectChoices.replaceChildren(...scoped.map((item) =>
+    scopeRow(projectChoices, projectLink(item.id, nextPanel), item.name, item.id === project?.id)));
+  projectList.replaceChildren(...scoped.map((item) =>
+    scopeRow(projectList, projectLink(item.id, "overview"), item.name, item.id === project?.id)));
+  for (const link of workspace.querySelectorAll<HTMLAnchorElement>("[data-studio-destination]")) {
+    const destination = link.dataset.studioDestination;
+    link.hidden = (link.hasAttribute("data-studio-owner") && !workspaceOwner) ||
+      (destination === "workspace-projects" && !project);
+    if (destination === "project-overview" && project) link.href = projectLink(project.id, "overview").href;
+    if (destination === "all-overview") link.href = projectLink(null, "overview").href;
+  }
+}
+
+let catalog: StudioProject[] = [];
 
 async function refreshProjects() {
   const {projects} = await api<{projects: StudioProject[]}>("projects");
+  catalog = projects;
   const project = projects.find((item) => projectId ? item.id === projectId : item.legacyOwner);
-  const selector = element<HTMLSelectElement>("studio-project");
-  selector.replaceChildren(new Option(selector.dataset.all, ""), ...projects.map(({id, name, workspaceName}) => new Option(workspaceName + " / " + name, id)));
-  selector.value = projectId ?? "";
-  selector.disabled = false;
-  selector.onchange = () => switchProject(selector.value);
+  currentProject = project;
   workspaceOwner = project?.role === "owner";
   productionProject = workspaceOwner ? project?.id : undefined;
+  projectCatalogLoaded = true;
+  if (project && (projectId || !["", "#overview"].includes(location.hash))) setRecentProject(project);
+  renderBreadcrumb(projects, project);
   element("studio-chat-key-revision").hidden = !workspaceOwner;
   for (const button of chat.querySelectorAll<HTMLButtonElement>('button[value="run"],button[value="key"]')) {
     button.hidden = !workspaceOwner;
   }
   pair.hidden = !workspaceOwner;
-  const settings = element<HTMLFormElement>("studio-project-settings");
-  settings.hidden = !workspaceOwner;
-  element("studio-create-project").hidden = !workspaceOwner;
-  element("studio-project-member").hidden = !workspaceOwner || !!project?.legacyOwner;
-  element("studio-project-moon").hidden = !workspaceOwner || !!project?.legacyOwner;
+  const projectSettings = element<HTMLFormElement>("studio-project-settings");
+  const workspaceSettings = element<HTMLFormElement>("studio-workspace-settings");
+  const teamOwner = workspaceOwner && !project?.legacyOwner;
+  for (const [id, allowed] of [
+    ["studio-workspace-settings", workspaceOwner],
+    ["studio-project-settings", workspaceOwner],
+    ["studio-create-project", workspaceOwner],
+    ["studio-project-member", teamOwner],
+    ["studio-workspace-member", teamOwner],
+    ["studio-project-moon", teamOwner],
+  ] as const) element(id).hidden = !allowed;
+  for (const link of workspace.querySelectorAll<HTMLElement>("[data-project-view-link]")) {
+    const id = link.dataset.projectViewLink;
+    link.hidden = id === "cli" ? !project : id === "general" ? !workspaceOwner : !teamOwner;
+  }
+  showPanel();
   if (project) {
-    (settings.elements.namedItem("workspaceName") as HTMLInputElement).value = project.workspaceName;
-    (settings.elements.namedItem("projectName") as HTMLInputElement).value = project.name;
-    (settings.elements.namedItem("dailyPreviewLimit") as HTMLInputElement).value = project.dailyPreviewLimit?.toString() ?? "";
+    (workspaceSettings.elements.namedItem("workspaceName") as HTMLInputElement).value = project.workspaceName;
+    (workspaceSettings.elements.namedItem("dailyPreviewLimit") as HTMLInputElement).value = project.dailyPreviewLimit?.toString() ?? "";
+    (projectSettings.elements.namedItem("projectName") as HTMLInputElement).value = project.name;
   }
   renderNodes();
-  if (workspaceOwner && project && !project.legacyOwner) await refreshProjectAdmin();
+  if (workspaceOwner) await refreshProjectAdmin();
+  if (!project) message.textContent = copy.noProject;
 }
 
 async function refreshProjectAdmin() {
   const {members, moons} = await api<{
-    members: {subject: string; granted: number}[];
+    members: {subject: string; role: "owner" | "member"; granted: number}[];
     moons: {id: string; label: string; granted: number; useModel: number | null}[];
   }>("project-admin");
   element("studio-project-members").replaceChildren(...members.map(({subject, granted}) => {
     const value = subject.slice("github:".length);
     return new Option(granted ? copy.grant : "", value);
   }));
+  element("studio-workspace-member-list").replaceChildren(...members.map(({subject, role}) =>
+    empty(subject + " · " + copy[role])));
+  element("studio-workspace-members").replaceChildren(...members
+    .filter(({role}) => role === "member")
+    .map(({subject}) => new Option("", subject.slice("github:".length))));
   const form = element<HTMLFormElement>("studio-project-moon");
   const select = element<HTMLSelectElement>("studio-project-moon-id");
   const selected = select.value;
@@ -257,10 +382,12 @@ async function refreshProjectAdmin() {
 }
 
 for (const [id, operation] of [
+  ["studio-workspace-settings", "settings"],
   ["studio-project-settings", "settings"],
   ["studio-create-workspace", "create-workspace"],
   ["studio-create-project", "create-project"],
   ["studio-project-member", "project-member"],
+  ["studio-workspace-member", "project-member"],
   ["studio-project-moon", "project-moon"],
 ]) {
   const form = element<HTMLFormElement>(id);
@@ -274,14 +401,17 @@ for (const [id, operation] of [
         ...(data.has("githubId") ? {githubId: Number(data.get("githubId"))} : {}),
         ...(data.has("granted") ? {
           granted: data.get("granted") === "true",
-          removeFromWorkspace: data.get("granted") === "workspace",
         } : {}),
         ...(operation === "project-moon" ? {useModel: data.has("useModel")} : {}),
-        ...(operation === "settings" ? {dailyPreviewLimit: data.get("dailyPreviewLimit") ? Number(data.get("dailyPreviewLimit")) : null} : {}),
+        ...(id === "studio-workspace-member" ? {granted: false, removeFromWorkspace: true} : {}),
+        ...(data.has("dailyPreviewLimit") ? {dailyPreviewLimit: data.get("dailyPreviewLimit") ? Number(data.get("dailyPreviewLimit")) : null} : {}),
       };
       const result = await api<{id: string} | undefined>(operation, payload);
-      if (result?.id) switchProject(result.id);
-      else if (operation === "settings") await refreshProjects();
+      if (result?.id) location.assign(projectLink(result.id, "overview"));
+      else if (operation === "settings") {
+        await refreshProjects();
+        message.textContent = copy.settingsSaved;
+      }
       else if (operation === "project-moon") location.reload();
       else {
         await refreshProjectAdmin();
@@ -432,8 +562,11 @@ target.addEventListener("change", () => {
 element<HTMLButtonElement>("moon-refresh").addEventListener("click", (event) => {
   void run(event.currentTarget as HTMLButtonElement, refreshNodes);
 });
-draftSelect.addEventListener("change", () => {
+element("studio-open-draft").addEventListener("click", () => {
+  if (working) return;
+  if (editorHasChanges() && !window.confirm(copy.discardEdits)) return;
   loadDraft(drafts.find((draft) => draft.name === draftSelect.value));
+  location.hash = "agents-prompt";
 });
 for (const button of examplePicker.querySelectorAll<HTMLButtonElement>("button")) {
   button.addEventListener("click", () => {
@@ -441,6 +574,16 @@ for (const button of examplePicker.querySelectorAll<HTMLButtonElement>("button")
     if (example && !working) loadExample(example);
   });
 }
+element("studio-import-action").addEventListener("click", () => {
+  location.hash = "agents-drafts";
+  element<HTMLInputElement>("studio-import").click();
+});
+element("studio-new-source").addEventListener("click", () => {
+  if (!sourceAuthor.startDraft()) return;
+  location.hash = "agents";
+  showPanel();
+  (element<HTMLFormElement>("studio-source-form").elements.namedItem("instruction") as HTMLTextAreaElement).focus();
+});
 element<HTMLInputElement>("studio-import").addEventListener("change", (event) => {
   const input = event.currentTarget as HTMLInputElement;
   const file = input.files?.[0];
@@ -494,8 +637,20 @@ editor.addEventListener("submit", (event) => {
   });
 });
 
+workspace.addEventListener("click", (event) => {
+  if (!(event instanceof MouseEvent) || event.defaultPrevented || event.metaKey
+      || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>("a[data-studio-scope],a[data-studio-destination]");
+  if (!link || new URL(link.href).searchParams.get("project") === projectId) return;
+  if ((editorHasChanges() || sourceAuthor.hasDraft()) && !window.confirm(copy.discardScope)) event.preventDefault();
+});
+
 showPanel();
-window.addEventListener("hashchange", showPanel);
+window.addEventListener("hashchange", () => {
+  closeBreadcrumb();
+  if (projectCatalogLoaded) renderBreadcrumb(catalog, currentProject);
+  showPanel();
+});
 void run(null, async () => {
   const results = await Promise.allSettled([refreshProjects(), refreshWorkspace(), refreshNodes()]);
   const failure = results.find((result) => result.status === "rejected");
@@ -540,6 +695,8 @@ chat.addEventListener("submit", (event) => {
           {kind: "native"; name: string; source: string; test: string; diagnostics: unknown};
         const revision = await api<Revision>("source-operation", {...data, nativeSource: fields.get("nativeSource")});
         if (revision.kind === "source") {
+          location.hash = "agents";
+          showPanel();
           sourceAuthor.revision(data.id, revision);
         } else {
           for (const [title, name, content] of [

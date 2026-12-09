@@ -1,4 +1,5 @@
 ---
+import StudioBreadcrumb from "../components/StudioBreadcrumb.astro";
 import StudioSourceAuthor from "../components/StudioSourceAuthor.astro";
 import StudioOverview from "../components/StudioOverview";
 import { studioOverviewCopy } from "../lib/studio-overview-copy";
@@ -79,6 +80,17 @@ const projectCopy = locale === "en"
     : { project: "项目", all: "所有项目总览", previewLimit: "每日试跑配额", settings: "项目设置", workspaceName: "工作区名称", projectName: "项目名称",
         rename: "保存名称", createWorkspace: "创建工作区", createProject: "创建项目",
         githubId: "GitHub 用户 ID", moonId: "Moon ID", grant: "授权", remove: "撤销授权", apply: "应用", removeMember: "移出工作区", accessSaved: "已更新访问权限", cliKey: "创建 Studio CLI 密钥", useModel: "允许使用 Moon 模型" };
+const navigation = locale === "en"
+  ? { breadcrumb: "Studio location", workspace: "Workspace", workspaces: "Your workspaces", projects: "Projects in this workspace", workspaceProjects: "Workspace projects", workspaceMembers: "Workspace members", workspaceSettings: "Workspace settings", projectOverview: "Project overview", conversation: "Create by conversation", drafts: "Drafts and imports", deployedChat: "Chat with a deployed Agent", general: "General", members: "Members", cli: "CLI key", discardScope: "Change scope? Unsaved Agent work will be lost.", openDraft: "Open draft", settingsCategories: "Settings categories", saveSettings: "Save settings", settingsSaved: "Settings saved", owner: "Owner", member: "Member", noProject: "This project is unavailable." }
+  : locale === "zh-hant"
+    ? { breadcrumb: "Studio 位置", workspace: "工作區", workspaces: "你的工作區", projects: "目前工作區的專案", workspaceProjects: "工作區專案", workspaceMembers: "工作區成員", workspaceSettings: "工作區設定", projectOverview: "專案總覽", conversation: "對話建立", drafts: "草稿與匯入", deployedChat: "與已發佈的 Agent 對話", general: "基本資訊", members: "成員", cli: "CLI 金鑰", discardScope: "要切換範圍嗎？尚未儲存的 Agent 內容將會遺失。", openDraft: "開啟草稿", settingsCategories: "設定分類", saveSettings: "儲存設定", settingsSaved: "已儲存設定", owner: "擁有者", member: "成員", noProject: "此專案無法存取。" }
+    : { breadcrumb: "Studio 位置", workspace: "工作区", workspaces: "你的工作区", projects: "当前工作区的项目", workspaceProjects: "工作区项目", workspaceMembers: "工作区成员", workspaceSettings: "工作区设置", projectOverview: "项目总览", conversation: "对话创作", drafts: "草稿与导入", deployedChat: "与已发布的 Agent 对话", general: "基本信息", members: "成员", cli: "CLI 密钥", discardScope: "要切换范围吗？未保存的 Agent 内容将会丢失。", openDraft: "打开草稿", settingsCategories: "设置分类", saveSettings: "保存设置", settingsSaved: "已保存设置", owner: "所有者", member: "成员", noProject: "此项目无法访问。" };
+const agentViews = [
+  { id: "conversation", label: navigation.conversation },
+  { id: "prompt", label: text.editor },
+  { id: "drafts", label: navigation.drafts },
+  { id: "deployed-chat", label: navigation.deployedChat },
+];
 const chatCopy = locale === "en"
   ? { heading: "Agent Chat", message: "Message", ask: "Send", status: "Recent runs", report: "Latest report",
       run: "Run now", confirmRun: "Start this Agent’s scheduled job now? Its configured delivery may run.",
@@ -102,6 +114,13 @@ const links = [
   { id: "releases", label: text.published },
   { id: "nodes", label: text.nodes },
 ];
+const settingsViews = [
+  { id: "general", label: navigation.general },
+  { id: "members", label: navigation.members },
+  { id: "moon", label: locale === "en" ? "Moon access" : locale === "zh-hant" ? "Moon 授權" : "Moon 授权" },
+  { id: "cli", label: navigation.cli },
+];
+const subnav = "rounded-md px-3 py-2 text-sm text-soya-ink/80 hover:bg-soya-accent/15 aria-[current=location]:bg-soya-accent/20 aria-[current=location]:font-semibold aria-[current=location]:text-soya-ink";
 const field = "w-full min-w-0 rounded-lg border border-soya-ink/25 bg-white px-3 py-2";
 const button = "rounded-lg border border-soya-ink/25 px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const primary = "rounded-lg bg-soya-ink px-4 py-2 font-semibold text-soya-paper disabled:cursor-not-allowed disabled:opacity-50";
@@ -110,158 +129,225 @@ const panelCard = "rounded-xl border border-soya-ink/15 p-5 md:p-7";
 const examples = studioExamples[locale];
 ---
 <Base title="Soya Studio" description={text.agents} noindex>
-  <section id="moon-workspace" data-copy={JSON.stringify({...text, ...projectCopy})}>
+  <section id="moon-workspace" data-copy={JSON.stringify({...text, ...projectCopy, ...navigation})}>
     <h1 class="sr-only">Soya Studio</h1>
     <p id="moon-message" role="status" class="mb-3 text-sm text-soya-ink/80 empty:hidden md:ms-52"></p>
     <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[11.5rem_minmax(0,1fr)]">
       <aside class="min-w-0 space-y-4">
-        <label class="grid gap-1 text-sm">{projectCopy.project}
-          <select id="studio-project" class={field} data-all={projectCopy.all} disabled></select>
-        </label>
-        <details class="space-y-3">
-          <summary>{projectCopy.settings}</summary>
-          <form id="studio-project-settings" class="grid gap-2" hidden>
-            <label>{projectCopy.workspaceName}<input name="workspaceName" class={field} maxlength="80" required /></label>
-            <label>{projectCopy.projectName}<input name="projectName" class={field} maxlength="80" required /></label>
-            <label>{projectCopy.previewLimit}<input name="dailyPreviewLimit" class={field} type="number" min="1" step="1" /></label>
-            <button class={button}>{projectCopy.rename}</button>
-          </form>
-          <form id="studio-create-workspace" class="grid gap-2">
-            <label>{projectCopy.workspaceName}<input name="name" class={field} maxlength="80" required /></label>
-            <button class={button}>{projectCopy.createWorkspace}</button>
-          </form>
-          <form id="studio-create-project" class="grid gap-2" hidden>
-            <label>{projectCopy.projectName}<input name="name" class={field} maxlength="80" required /></label>
-            <button class={button}>{projectCopy.createProject}</button>
-          </form>
-          <form id="studio-project-member" class="grid gap-2" hidden>
-            <label>{projectCopy.githubId}<input name="githubId" class={field} inputmode="numeric" pattern="[0-9]+" list="studio-project-members" required /></label>
-            <datalist id="studio-project-members"></datalist>
-            <select name="granted" aria-label={projectCopy.apply} class={field}>
-              <option value="true">{projectCopy.grant}</option>
-              <option value="false">{projectCopy.remove}</option>
-              <option value="workspace">{projectCopy.removeMember}</option>
-            </select>
-            <button class={button}>{projectCopy.apply}</button>
-          </form>
-          <form id="studio-project-moon" class="grid gap-2" hidden>
-            <label>{text.nodes}<select id="studio-project-moon-id" name="id" class={field} required></select></label>
-            <label><input type="checkbox" name="useModel" /> {projectCopy.useModel}</label>
-            <select name="granted" aria-label={projectCopy.apply} class={field}>
-              <option value="true">{projectCopy.grant}</option>
-              <option value="false">{projectCopy.remove}</option>
-            </select>
-            <button class={button}>{projectCopy.apply}</button>
-          </form>
-          <button id="studio-cli-key" type="button" class={button}>{projectCopy.cliKey}</button>
-          <output id="studio-cli-key-output" class="block break-all text-xs"></output>
-        </details>
         <WorkspaceNav label="Soya Studio" links={links.map(({ id, label }) => ({
           href: "#" + id,
           label,
           panel: id,
           current: id === "overview" ? "location" : undefined,
         }))} />
-        <div id="studio-agent-tools" hidden>
-          <div class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
-            <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
-              <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
-            </label>
-            <label class="grid grid-cols-1 gap-1 text-sm">{text.importFile}
-              <input id="studio-import" type="file" accept=".spk,application/gzip" class="w-full min-w-0 text-sm" />
-            </label>
-            <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
-            <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
-            <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
-          </div>
-        </div>
       </aside>
       <div class="min-w-0">
+        <StudioBreadcrumb copy={{...projectCopy, ...navigation}} />
         <section data-studio-panel="overview" aria-labelledby="studio-overview-heading">
           <StudioOverview locale={locale} projectId={Astro.url.searchParams.get("project")} client:load />
         </section>
+        <section data-studio-panel="workspace-projects" aria-labelledby="studio-workspace-projects-heading" hidden>
+          <h2 id="studio-workspace-projects-heading" class:list={[panelHeading, "mb-4"]}>{navigation.workspaceProjects}</h2>
+          <div class:list={[panelCard, "grid max-w-2xl gap-4"]}>
+            <ul id="studio-workspace-project-list" class="grid gap-2 text-sm"></ul>
+          </div>
+        </section>
+        <section data-studio-panel="workspace-members" aria-labelledby="studio-workspace-members-heading" hidden>
+          <h2 id="studio-workspace-members-heading" class:list={[panelHeading, "mb-4"]}>{navigation.workspaceMembers}</h2>
+          <div class:list={[panelCard, "grid max-w-2xl gap-4"]}>
+            <ul id="studio-workspace-member-list" class="grid gap-3 text-sm"></ul>
+            <form id="studio-workspace-member" class="grid gap-2 border-t border-soya-ink/15 pt-4" hidden>
+              <label>{projectCopy.githubId}<input name="githubId" class={field} inputmode="numeric" pattern="[0-9]+" list="studio-workspace-members" required /></label>
+              <datalist id="studio-workspace-members"></datalist>
+              <button class={button}>{projectCopy.removeMember}</button>
+            </form>
+          </div>
+        </section>
+        <section data-studio-panel="workspace-settings" aria-labelledby="studio-workspace-settings-heading" hidden>
+          <h2 id="studio-workspace-settings-heading" class:list={[panelHeading, "mb-4"]}>{navigation.workspaceSettings}</h2>
+          <div class:list={[panelCard, "grid max-w-2xl gap-4"]}>
+            <form id="studio-workspace-settings" class="grid gap-2" hidden>
+                <label>{projectCopy.workspaceName}<input name="workspaceName" class={field} maxlength="80" required /></label>
+                <label>{projectCopy.previewLimit}<input name="dailyPreviewLimit" class={field} type="number" min="1" step="1" /></label>
+                <button class={button}>{navigation.saveSettings}</button>
+            </form>
+          </div>
+        </section>
+        <section data-studio-panel="project-settings" aria-labelledby="studio-project-settings-heading" hidden>
+          <h2 id="studio-project-settings-heading" class:list={[panelHeading, "mb-4"]}>{projectCopy.settings}</h2>
+          <nav aria-label={navigation.settingsCategories} class="mb-4 flex flex-wrap gap-1 border-b border-soya-ink/15 pb-2">
+            {settingsViews.map(({ id, label }) => (
+              <a href={id === "general" ? "#project-settings" : `#project-settings-${id}`} data-project-view-link={id}
+                class={subnav} hidden>{label}</a>
+            ))}
+          </nav>
+          <div class="grid max-w-2xl gap-3">
+            <div id="studio-project-section-general" class:list={[panelCard, "space-y-4"]} hidden>
+              <form id="studio-project-settings" class="grid gap-2" hidden>
+                  <label>{projectCopy.projectName}<input name="projectName" class={field} maxlength="80" required /></label>
+                  <button class={button}>{navigation.saveSettings}</button>
+              </form>
+            </div>
+            <div id="studio-project-section-members" class:list={[panelCard, "space-y-4"]} hidden>
+              <form id="studio-project-member" class="grid gap-2" hidden>
+                  <label>{projectCopy.githubId}<input name="githubId" class={field} inputmode="numeric" pattern="[0-9]+" list="studio-project-members" required /></label>
+                  <datalist id="studio-project-members"></datalist>
+                  <select name="granted" aria-label={projectCopy.apply} class={field}>
+                    <option value="true">{projectCopy.grant}</option>
+                    <option value="false">{projectCopy.remove}</option>
+                  </select>
+                  <button class={button}>{projectCopy.apply}</button>
+              </form>
+            </div>
+            <div id="studio-project-section-moon" class:list={[panelCard, "space-y-4"]} hidden>
+              <form id="studio-project-moon" class="grid gap-2" hidden>
+                  <label>{text.nodes}<select id="studio-project-moon-id" name="id" class={field} required></select></label>
+                  <label><input type="checkbox" name="useModel" /> {projectCopy.useModel}</label>
+                  <select name="granted" aria-label={projectCopy.apply} class={field}>
+                    <option value="true">{projectCopy.grant}</option>
+                    <option value="false">{projectCopy.remove}</option>
+                  </select>
+                  <button class={button}>{projectCopy.apply}</button>
+              </form>
+            </div>
+            <div id="studio-project-section-cli" class:list={[panelCard, "space-y-4"]} hidden>
+              <button id="studio-cli-key" type="button" class={button}>{projectCopy.cliKey}</button>
+              <output id="studio-cli-key-output" class="block break-all text-xs"></output>
+            </div>
+          </div>
+        </section>
+        <section data-studio-panel="create-workspace" aria-labelledby="studio-create-workspace-heading" hidden>
+          <h2 id="studio-create-workspace-heading" class:list={[panelHeading, "mb-4"]}>{projectCopy.createWorkspace}</h2>
+          <div class:list={[panelCard, "grid max-w-2xl gap-4"]}>
+            <form id="studio-create-workspace" class="grid gap-2">
+                <label>{projectCopy.workspaceName}<input name="name" class={field} maxlength="80" required /></label>
+                <button class={button}>{projectCopy.createWorkspace}</button>
+            </form>
+          </div>
+        </section>
+        <section data-studio-panel="create-project" aria-labelledby="studio-create-project-heading" hidden>
+          <h2 id="studio-create-project-heading" class:list={[panelHeading, "mb-4"]}>{projectCopy.createProject}</h2>
+          <div class:list={[panelCard, "grid max-w-2xl gap-4"]}>
+            <form id="studio-create-project" class="grid gap-2" hidden>
+                <label>{projectCopy.projectName}<input name="name" class={field} maxlength="80" required /></label>
+                <button class={button}>{projectCopy.createProject}</button>
+            </form>
+          </div>
+        </section>
         <section data-studio-panel="agents" aria-labelledby="studio-agents-heading" hidden>
-          <h2 id="studio-agents-heading" class:list={[panelHeading, "mb-3"]}>{text.editor}</h2>
-          <fieldset id="studio-examples" data-examples={JSON.stringify(examples)}
-            class="mb-5 min-w-0 rounded-xl border border-soya-ink/15 px-4 pb-4">
-            <legend class="px-1 text-sm font-semibold">{text.examples}</legend>
-            <div class="mt-2 grid gap-2 sm:grid-cols-3">
-              {examples.map((example) => (
-                <button type="button" value={example.name}
-                  class={button + " text-sm hover:bg-soya-accent/15"}>{example.title}</button>
-              ))}
-            </div>
-          </fieldset>
-          <form id="moon-editor" class:list={[panelCard, "grid grid-cols-1 gap-4"]}>
-            <div class="grid gap-4 md:grid-cols-2">
-              <label class="grid gap-2 text-sm font-semibold">{text.slug}
-                <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
-              </label>
-              <label class="grid gap-2 text-sm font-semibold">{text.description}
-                <input name="description" required maxlength="500" class={field}/>
-              </label>
-            </div>
-            <label class="grid gap-2 text-sm font-semibold">{text.prompt}<textarea name="prompt" rows="8" required maxlength="24576" class={field}></textarea></label>
-            <label class="grid gap-2 text-sm font-semibold">{text.test}<textarea name="sample" rows="3" maxlength="8192" class={field}></textarea></label>
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="studio-agents-heading" class={panelHeading}>{text.agents}</h2>
             <div class="flex flex-wrap gap-2">
-              <button name="action" value="save" class={primary}>{text.save}</button>
-              <button name="action" id="studio-preview" value="preview" class={button} disabled>{text.preview}</button>
-              <button name="action" id="studio-publish" value="publish" class={button} disabled>{text.publish}</button>
+              <button type="button" id="studio-import-action" class={button}>{text.importFile}</button>
+              <button type="button" id="studio-new-source" class={primary}>{text.new}</button>
             </div>
-            <div class="grid gap-2 border-t border-soya-ink/15 pt-4 text-sm">
-              <label class="grid gap-2 font-semibold">{text.select}
-                <select id="moon-target" class={field}><option value="">{text.select}</option></select>
-              </label>
-              <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
-            </div>
-            <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
-          </form>
-          <StudioSourceAuthor locale={locale} field={field} button={button} panelCard={panelCard} />
-          <details id="studio-production" class:list={[panelCard, "mt-5"]} hidden>
-            <summary class="cursor-pointer text-lg font-semibold">{productionCopy.heading}</summary>
-            <div class="mt-4 grid gap-3">
-              <p class="text-sm">{productionCopy.target}</p>
-              <label class="grid gap-1 text-sm">{text.select}<select id="studio-production-moon" class={field}></select></label>
-              <a id="studio-production-open" class="justify-self-start underline" target="_blank" rel="noopener noreferrer" hidden>{productionCopy.open}</a>
-            </div>
-          </details>
-          <form id="studio-agent-chat" class:list={[panelCard, "mt-5 grid gap-4"]} data-copy={JSON.stringify(chatCopy)}>
-            <h3 class="text-lg font-semibold">{chatCopy.heading}</h3>
-            <fieldset id="studio-chat-controls" class="grid gap-4">
-              <div class="grid gap-3 md:grid-cols-2">
-                <label class="grid gap-1 text-sm">{text.select}<select id="studio-chat-moon" name="id" class={field} required></select></label>
-                <label class="grid gap-1 text-sm">{text.slug}<input name="agent" class={field} required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" /></label>
+          </div>
+          <nav aria-label={text.agents} class="mb-5 flex flex-wrap gap-2 border-b border-soya-ink/15 pb-2">
+            {agentViews.map(({ id, label }) => (
+              <a href={id === "conversation" ? "#agents" : `#agents-${id}`} data-agent-view-link={id}
+                class={subnav}>{label}</a>
+            ))}
+          </nav>
+          <div data-agent-view="conversation">
+            <StudioSourceAuthor locale={locale} field={field} button={button} primary={primary} panelCard={panelCard} />
+          </div>
+          <div id="studio-prompt-target" class:list={[panelCard, "mb-4 grid gap-2 text-sm"]} hidden>
+            <label class="grid gap-2 font-semibold">{text.select}
+              <select id="moon-target" class={field}><option value="">{text.select}</option></select>
+            </label>
+            <p class="text-soya-ink/75">{text.selectOnline} <a href="#nodes" class="underline">{text.nodes}</a></p>
+          </div>
+          <div data-agent-view="prompt" hidden>
+            <fieldset id="studio-examples" data-examples={JSON.stringify(examples)}
+              class="mb-5 min-w-0 rounded-xl border border-soya-ink/15 px-4 pb-4">
+              <legend class="px-1 text-sm font-semibold">{text.examples}</legend>
+              <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                {examples.map((example) => (
+                  <button type="button" value={example.name}
+                    class={button + " text-sm hover:bg-soya-accent/15"}>{example.title}</button>
+                ))}
               </div>
-              <label class="grid gap-1 text-sm">{chatCopy.message}<textarea name="message" class={field} rows="3" maxlength="8192"></textarea></label>
-              <label class="grid gap-1 text-sm">{chatCopy.revisionReason}
-                <select name="reason" class={field}>
-                  <option value="request">{chatCopy.request}</option>
-                  <option value="failure">{chatCopy.failure}</option>
-                </select>
-              </label>
-              <details class="text-sm">
-                <summary class="cursor-pointer">{chatCopy.nativeSource}</summary>
-                <label class="mt-2 grid gap-1">{chatCopy.nativeLabel}
-                  <textarea name="nativeSource" class:list={[field, "font-mono"]} rows="5" maxlength="16384"></textarea>
-                </label>
-              </details>
-              <div class="flex flex-wrap gap-2">
-                <button type="submit" name="mode" value="revise" class={button}>{chatCopy.revise}</button>
-                <button type="submit" name="mode" value="ask" class={primary}>{chatCopy.ask}</button>
-                <button type="submit" name="mode" value="status" class={button}>{chatCopy.status}</button>
-                <button type="submit" name="mode" value="report" class={button}>{chatCopy.report}</button>
-                <button type="submit" name="mode" value="run" class={button} hidden>{chatCopy.run}</button>
-                <button type="button" id="studio-chat-reset" class={button}>{chatCopy.newSession}</button>
-                <button type="submit" name="mode" value="key" class={button} hidden>{chatCopy.createKey}</button>
-              </div>
-              <label id="studio-chat-key-revision" class="text-sm" hidden>
-                <input type="checkbox" name="allowRevision" /> {chatCopy.keyRevision}
-              </label>
             </fieldset>
-            <p id="studio-chat-status" role="status" class="text-sm"></p>
-            <div id="studio-chat-output" class="grid gap-3 break-words text-sm"></div>
-            <output id="studio-chat-key" class="break-all text-xs"></output>
-          </form>
+            <form id="moon-editor" class:list={[panelCard, "grid grid-cols-1 gap-4"]}>
+              <div class="grid gap-4 md:grid-cols-2">
+                <label class="grid gap-2 text-sm font-semibold">{text.slug}
+                  <input name="name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" placeholder="research-assistant" class={field}/>
+                </label>
+                <label class="grid gap-2 text-sm font-semibold">{text.description}
+                  <input name="description" required maxlength="500" class={field}/>
+                </label>
+              </div>
+              <label class="grid gap-2 text-sm font-semibold">{text.prompt}<textarea name="prompt" rows="8" required maxlength="24576" class={field}></textarea></label>
+              <label class="grid gap-2 text-sm font-semibold">{text.test}<textarea name="sample" rows="3" maxlength="8192" class={field}></textarea></label>
+              <div class="flex flex-wrap gap-2">
+                <button name="action" value="save" class={primary}>{text.save}</button>
+                <button name="action" id="studio-preview" value="preview" class={button} disabled>{text.preview}</button>
+                <button name="action" id="studio-publish" value="publish" class={button} disabled>{text.publish}</button>
+              </div>
+              <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
+            </form>
+          </div>
+          <div data-agent-view="drafts" hidden>
+            <div class="grid grid-cols-1 gap-3 rounded-xl border border-soya-ink/15 p-4">
+              <label class="grid grid-cols-1 gap-1 text-sm">{text.chooseDraft}
+                <select id="moon-drafts" class={field}><option value="">{text.new}</option></select>
+              </label>
+              <button id="studio-open-draft" type="button" class={button}>{navigation.openDraft}</button>
+              <label class="grid grid-cols-1 gap-1 text-sm">{text.importFile}
+                <input id="studio-import" type="file" accept=".spk,application/gzip" class="w-full min-w-0 text-sm" />
+              </label>
+              <p class="text-xs text-soya-ink/75">{text.importInfo}</p>
+              <button id="moon-load-drafts" type="button" class={button + " text-sm"} disabled>{text.loadMoon}</button>
+              <select id="moon-existing-drafts" aria-label={text.loadMoon} class={field} hidden></select>
+            </div>
+          </div>
+          <div data-agent-view="deployed-chat" hidden>
+            <details id="studio-production" class:list={[panelCard, "mt-5"]} hidden>
+              <summary class="cursor-pointer text-lg font-semibold">{productionCopy.heading}</summary>
+              <div class="mt-4 grid gap-3">
+                <p class="text-sm">{productionCopy.target}</p>
+                <label class="grid gap-1 text-sm">{text.select}<select id="studio-production-moon" class={field}></select></label>
+                <a id="studio-production-open" class="justify-self-start underline" target="_blank" rel="noopener noreferrer" hidden>{productionCopy.open}</a>
+              </div>
+            </details>
+            <form id="studio-agent-chat" class:list={[panelCard, "mt-5 grid gap-4"]} data-copy={JSON.stringify(chatCopy)}>
+              <h3 class="text-lg font-semibold">{chatCopy.heading}</h3>
+              <fieldset id="studio-chat-controls" class="grid gap-4">
+                <div class="grid gap-3 md:grid-cols-2">
+                  <label class="grid gap-1 text-sm">{text.select}<select id="studio-chat-moon" name="id" class={field} required></select></label>
+                  <label class="grid gap-1 text-sm">{text.slug}<input name="agent" class={field} required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" /></label>
+                </div>
+                <label class="grid gap-1 text-sm">{chatCopy.message}<textarea name="message" class={field} rows="3" maxlength="8192"></textarea></label>
+                <label class="grid gap-1 text-sm">{chatCopy.revisionReason}
+                  <select name="reason" class={field}>
+                    <option value="request">{chatCopy.request}</option>
+                    <option value="failure">{chatCopy.failure}</option>
+                  </select>
+                </label>
+                <details class="text-sm">
+                  <summary class="cursor-pointer">{chatCopy.nativeSource}</summary>
+                  <label class="mt-2 grid gap-1">{chatCopy.nativeLabel}
+                    <textarea name="nativeSource" class:list={[field, "font-mono"]} rows="5" maxlength="16384"></textarea>
+                  </label>
+                </details>
+                <div class="flex flex-wrap gap-2">
+                  <button type="submit" name="mode" value="revise" class={button}>{chatCopy.revise}</button>
+                  <button type="submit" name="mode" value="ask" class={primary}>{chatCopy.ask}</button>
+                  <button type="submit" name="mode" value="status" class={button}>{chatCopy.status}</button>
+                  <button type="submit" name="mode" value="report" class={button}>{chatCopy.report}</button>
+                  <button type="submit" name="mode" value="run" class={button} hidden>{chatCopy.run}</button>
+                  <button type="button" id="studio-chat-reset" class={button}>{chatCopy.newSession}</button>
+                  <button type="submit" name="mode" value="key" class={button} hidden>{chatCopy.createKey}</button>
+                </div>
+                <label id="studio-chat-key-revision" class="text-sm" hidden>
+                  <input type="checkbox" name="allowRevision" /> {chatCopy.keyRevision}
+                </label>
+              </fieldset>
+              <p id="studio-chat-status" role="status" class="text-sm"></p>
+              <div id="studio-chat-output" class="grid gap-3 break-words text-sm"></div>
+              <output id="studio-chat-key" class="break-all text-xs"></output>
+            </form>
+          </div>
         </section>
         <section data-studio-panel="runs" aria-labelledby="studio-runs-heading" hidden>
           <h2 id="studio-runs-heading" class:list={[panelHeading, "mb-3"]}>{text.runs}</h2>

@@ -446,3 +446,20 @@ it("permits only explicitly scoped Chat keys to request a revision for their Age
   await post("result", {id: command.id, status: 409, body: {error: "The latest failures have not repeated."}}, user, token);
   expect((await response).status).toBe(409);
 });
+
+it("keeps Workspace and Project settings independent and owner-only", async () => {
+  const {id} = await (await post("create-workspace", {name: "Before workspace"})).json() as {id: string};
+  const settings = (body: unknown, user = owner) => post("settings", body, user, "", origin, false, id);
+  expect((await post("project-member", {githubId: 3102, granted: true}, owner, "", origin, false, id)).status).toBe(204);
+  expect((await settings({workspaceName: "Unauthorized"}, other)).status).toBe(403);
+  const updates = await Promise.all([
+    settings({workspaceName: "After workspace", dailyPreviewLimit: 12}),
+    settings({projectName: "After project"}),
+  ]);
+  expect(updates.map(({status}) => status)).toEqual([204, 204]);
+  expect((await settings({workspaceName: "Renamed workspace"})).status).toBe(204);
+  const {projects} = await (await post("projects", {})).json() as {projects: {id: string}[]};
+  expect(projects.find((project) => project.id === id)).toMatchObject({
+    workspaceName: "Renamed workspace", name: "After project", dailyPreviewLimit: 12,
+  });
+});

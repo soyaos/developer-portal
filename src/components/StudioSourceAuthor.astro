@@ -1,7 +1,7 @@
 ---
-const { locale, field, button, panelCard } = Astro.props;
+const { locale, field, button, primary, panelCard } = Astro.props;
 const copy = locale === "en" ? {
-  title: "Source Agent", moon: "Target Moon", agent: "Agent ID", version: "Version", description: "Purpose",
+  title: "Source Agent", draftSettings: "Draft settings", reviewDraft: "Review draft", resetDraft: "Start a new draft and discard the current one?", guide: "Describe the data sources, schedule, and output you need.", moon: "Target Moon", agent: "Agent ID", version: "Version", description: "Purpose",
   instruction: "What should the Agent do?", at: "Daily run time (optional)", zone: "Time zone",
   generate: "Generate source", archive: "Import signed .spk", signer: "Trusted Ed25519 key (local PEM file)",
   downloadDraft: "Export candidate", downloadRelease: "Export published source", trial: "Run offline trial",
@@ -17,7 +17,7 @@ const copy = locale === "en" ? {
   rolledBack: "Previous release restored", noRollback: "There is no verified previous release.", diagnostics: "Run diagnostics", previous: "Published", candidate: "Candidate", changes: "Source changes", missing: "Select a Moon and a signed package, or generate and sign a candidate.",
   initial: "First release", published: "Source published", unavailable: "Source operation failed.", choose: "Select Moon",
 } : locale === "zh-hant" ? {
-  title: "原始碼 Agent", moon: "目標 Moon", agent: "Agent 識別碼", version: "版本", description: "用途",
+  title: "原始碼 Agent", draftSettings: "草稿設定", reviewDraft: "審閱草稿", resetDraft: "要捨棄目前的草稿並建立新草稿嗎？", guide: "描述資料來源、執行時間和預期產出。", moon: "目標 Moon", agent: "Agent 識別碼", version: "版本", description: "用途",
   instruction: "這個 Agent 需要做什麼？", at: "每日執行時間（選填）", zone: "時區",
   generate: "產生原始碼", archive: "匯入已簽名 .spk", signer: "受信任的 Ed25519 私鑰（本機 PEM 檔案）",
   downloadDraft: "匯出候選", downloadRelease: "匯出已發佈原始碼", trial: "離線試跑",
@@ -33,7 +33,7 @@ const copy = locale === "en" ? {
   rolledBack: "已恢復上一版", noRollback: "沒有已驗證的上一版。", diagnostics: "執行診斷", previous: "已發佈", candidate: "候選", changes: "原始碼差異", missing: "請選擇 Moon 及已簽名套件，或先產生並簽名。",
   initial: "首次發佈", published: "原始碼已發佈", unavailable: "原始碼操作失敗。", choose: "選擇 Moon",
 } : {
-  title: "源码 Agent", moon: "目标 Moon", agent: "Agent 标识", version: "版本", description: "用途",
+  title: "源码 Agent", draftSettings: "草稿设置", reviewDraft: "审阅草稿", resetDraft: "要放弃当前草稿并创建新草稿吗？", guide: "描述数据来源、运行时间和预期产出。", moon: "目标 Moon", agent: "Agent 标识", version: "版本", description: "用途",
   instruction: "这个 Agent 要做什么？", at: "每日运行时间（选填）", zone: "时区",
   generate: "生成源码", archive: "导入已签名 .spk", signer: "可信 Ed25519 私钥（本地 PEM 文件）",
   downloadDraft: "导出候选", downloadRelease: "导出已发布源码", trial: "离线试跑",
@@ -50,52 +50,63 @@ const copy = locale === "en" ? {
   initial: "首次发布", published: "源码已发布", unavailable: "源码操作失败。", choose: "选择 Moon",
 };
 ---
-<details class:list={[panelCard, "mt-5"]} id="studio-source">
-  <summary class="cursor-pointer text-lg font-semibold">{copy.title}</summary>
-  <form class="mt-4 grid gap-4" id="studio-source-form" data-copy={JSON.stringify(copy)}>
-    <fieldset id="studio-source-controls" class="grid gap-4">
-      <div class="grid gap-3 md:grid-cols-3">
-        <label class="grid gap-1 text-sm">{copy.moon}<select id="studio-source-moon" name="id" class={field}></select></label>
-        <label class="grid gap-1 text-sm">{copy.agent}<input class={field} id="studio-source-agent" name="name" maxlength="48" /></label>
-        <label class="grid gap-1 text-sm">{copy.version}<input class={field} name="version" value="0.1.0" maxlength="40" /></label>
+<section id="studio-source" aria-labelledby="studio-source-title">
+  <form id="studio-source-form" data-copy={JSON.stringify(copy)}>
+    <fieldset id="studio-source-controls" class="grid min-w-0 gap-4">
+      <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.48fr)]">
+        <div class:list={[panelCard, "grid min-w-0 gap-4 bg-white/65"]}>
+          <h3 id="studio-source-title" class="border-b border-soya-ink/15 pb-3 text-lg font-semibold">{copy.title}</h3>
+          <ol id="studio-source-conversation" aria-label={copy.conversation} aria-live="polite"
+            class="grid max-h-72 gap-2 overflow-y-auto text-sm" hidden></ol>
+          <label class="grid gap-2 text-sm font-semibold">{copy.instruction}
+            <textarea class={field} name="instruction" rows="5" maxlength="8192" placeholder={copy.guide}></textarea>
+          </label>
+          <button class:list={[primary, "justify-self-end"]} type="submit" value="generate" id="studio-source-generate">{copy.generate}</button>
+          <p role="status" id="studio-source-status" class="empty:hidden text-sm"></p>
+        </div>
+        <div class:list={[panelCard, "grid min-w-0 gap-3"]}>
+          <h3 class="text-base font-semibold">{copy.draftSettings}</h3>
+          <label class="grid gap-1 text-sm">{copy.agent}<input class={field} id="studio-source-agent" name="name" maxlength="48" /></label>
+          <label class="grid gap-1 text-sm">{copy.moon}<select id="studio-source-moon" name="id" class={field}></select></label>
+          <label class="grid gap-1 text-sm">{copy.profile}
+            <select class={field} name="profile" id="studio-source-profile">
+              <option value="offline-v1">{copy.offlineProfile}</option>
+              <option value="trusted-moon-v1" disabled>{copy.productionProfile}</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm">{copy.version}<input class={field} name="version" value="0.1.0" maxlength="40" /></label>
+          <label class="grid gap-1 text-sm">{copy.description}<input class={field} name="description" maxlength="500" /></label>
+          <button type="button" id="studio-source-review-draft" class={button} disabled>{copy.reviewDraft}</button>
+        </div>
       </div>
-      <label class="grid gap-1 text-sm">{copy.description}<input class={field} name="description" maxlength="500" /></label>
-      <label class="grid gap-1 text-sm">{copy.profile}
-        <select class={field} name="profile" id="studio-source-profile">
-          <option value="offline-v1">{copy.offlineProfile}</option>
-          <option value="trusted-moon-v1" disabled>{copy.productionProfile}</option>
-        </select>
-      </label>
-      <ol id="studio-source-conversation" aria-label={copy.conversation} aria-live="polite" class="grid gap-2 text-sm" hidden></ol>
-      <label class="grid gap-1 text-sm">{copy.instruction}<textarea class={field} name="instruction" rows="3" maxlength="8192"></textarea></label>
-      <div class="grid gap-3 md:grid-cols-2" id="studio-source-schedule">
-        <label class="grid gap-1 text-sm">{copy.at}<input class={field} type="time" name="at" /></label>
-        <label class="grid gap-1 text-sm">{copy.zone}<input class={field} name="zone" value="UTC" /></label>
-      </div>
-      <div class="grid gap-3 md:grid-cols-2">
-        <label class="grid gap-1 text-sm">{copy.archive}<input id="studio-source-archive" type="file" accept=".spk,application/gzip" class="w-full text-sm" /></label>
-        <label class="grid gap-1 text-sm">{copy.signer}<input id="studio-source-signer" type="file" accept=".pem" class="w-full text-sm" /></label>
-      </div>
-      <button class:list={[button, "justify-self-start"]} type="submit" value="generate" id="studio-source-generate">{copy.generate}</button>
-      <div id="studio-source-files" class="grid gap-3" hidden>
-        <label class="grid gap-1 text-sm">{copy.manifest}<textarea id="studio-source-manifest" class:list={[field, "font-mono"]} rows="6"></textarea></label>
-        <label class="grid gap-1 text-sm">{copy.source}<textarea id="studio-source-go" class:list={[field, "font-mono"]} rows="10"></textarea></label>
-      </div>
-      <p class="text-sm" id="studio-source-permissions">{copy.offline}</p>
-      <div class="grid gap-3 md:grid-cols-2" id="studio-source-fixture">
-        <label class="grid gap-1 text-sm">{copy.sample}<textarea class={field} name="sample" rows="3" maxlength="8192"></textarea></label>
-        <label class="grid gap-1 text-sm">{copy.expected}<textarea class={field} name="expected" rows="3" maxlength="8192"></textarea></label>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button class={button} type="submit" value="trial" id="studio-source-trial">{copy.trial}</button>
-        <button class={button} type="submit" value="export">{copy.downloadDraft}</button>
-        <button class={button} type="submit" value="unsigned" id="studio-source-unsigned" hidden>{copy.unsigned}</button>
-        <button class={button} type="submit" value="download" id="studio-source-download">{copy.downloadRelease}</button>
-        <button class={button} type="submit" id="studio-source-publish" value="publish" hidden>{copy.publish}</button>
-        <button class={button} type="submit" id="studio-source-rollback" value="rollback" hidden>{copy.rollback}</button>
+      <div class:list={[panelCard, "grid gap-3"]}>
+        <div class="grid gap-3 md:grid-cols-2" id="studio-source-schedule">
+          <label class="grid gap-1 text-sm">{copy.at}<input class={field} type="time" name="at" /></label>
+          <label class="grid gap-1 text-sm">{copy.zone}<input class={field} name="zone" value="UTC" /></label>
+        </div>
+        <div class="grid gap-3 md:grid-cols-2">
+          <label class="grid min-w-0 gap-1 text-sm">{copy.archive}<input id="studio-source-archive" type="file" accept=".spk,application/gzip" class="w-full text-sm" /></label>
+          <label class="grid min-w-0 gap-1 text-sm">{copy.signer}<input id="studio-source-signer" type="file" accept=".pem" class="w-full text-sm" /></label>
+        </div>
+        <div id="studio-source-files" class="grid gap-3" hidden>
+          <label class="grid gap-1 text-sm">{copy.manifest}<textarea id="studio-source-manifest" class:list={[field, "font-mono"]} rows="6"></textarea></label>
+          <label class="grid gap-1 text-sm">{copy.source}<textarea id="studio-source-go" class:list={[field, "font-mono"]} rows="10"></textarea></label>
+        </div>
+        <p class="text-sm" id="studio-source-permissions">{copy.offline}</p>
+        <div class="grid gap-3 md:grid-cols-2" id="studio-source-fixture">
+          <label class="grid gap-1 text-sm">{copy.sample}<textarea class={field} name="sample" rows="3" maxlength="8192"></textarea></label>
+          <label class="grid gap-1 text-sm">{copy.expected}<textarea class={field} name="expected" rows="3" maxlength="8192"></textarea></label>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button class={button} type="submit" value="trial" id="studio-source-trial">{copy.trial}</button>
+          <button class={button} type="submit" value="export">{copy.downloadDraft}</button>
+          <button class={button} type="submit" value="unsigned" id="studio-source-unsigned" hidden>{copy.unsigned}</button>
+          <button class={button} type="submit" value="download" id="studio-source-download">{copy.downloadRelease}</button>
+          <button class={button} type="submit" id="studio-source-publish" value="publish" hidden>{copy.publish}</button>
+          <button class={button} type="submit" id="studio-source-rollback" value="rollback" hidden>{copy.rollback}</button>
+        </div>
       </div>
     </fieldset>
-    <p role="status" id="studio-source-status" class="text-sm"></p>
     <div id="studio-source-review" class="grid min-w-0 gap-3"></div>
   </form>
-</details>
+</section>
