@@ -1,0 +1,250 @@
+import { parse } from "yaml";
+import { exportStudioArchive, readStudioArchive } from "./studio-pack";
+
+type Released = {digest: string; previous?: string};
+type Review = {
+  digest: string; base: string; passed: boolean; output: string; expected: string;
+  agent: string; version: string; at?: string; time_zone?: string;
+};
+type SourceFiles = Record<string, string>;
+type SourceRequest = (operation: string, body: unknown) => Promise<Response>;
+type MoonChoice = {id: string; label: string; online: boolean};
+
+const utf8 = new TextEncoder();
+const decoder = new TextDecoder("utf-8", {fatal: true});
+const maxArchive = 320 << 10;
+
+function encodeBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x4000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x4000));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(text: string) {
+  return Uint8Array.from(atob(text), (value) => value.charCodeAt(0));
+}
+
+async function unpack(bytes: Uint8Array<ArrayBuffer>) {
+  const archived = await readStudioArchive(bytes, 4 << 20);
+  const files = Object.fromEntries([...archived].map(([path, content]) => [path, decoder.decode(content)]));
+  const manifest = parse(files["soyapack.yaml"] ?? "", {maxAliasCount: 0});
+  if (manifest?.kind !== "Agent" || manifest?.source?.profile !== "offline-v1" || typeof manifest.name !== "string") {
+    throw new Error("Choose an offline source SoyaPack.");
+  }
+  return {name: manifest.name as string, files};
+}
+
+async function sign(files: SourceFiles, keyFile: File): Promise<Uint8Array<ArrayBuffer>> {
+  if (keyFile.size > 4096) throw new Error("Invalid Ed25519 key file.");
+  const pem = /^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/.exec((await keyFile.text()).trim());
+  if (!pem) throw new Error("Choose a PKCS#8 Ed25519 PEM key.");
+  const key = await crypto.subtle.importKey("pkcs8", decodeBase64(pem[1].replace(/\s/g, "")), "Ed25519", false, ["sign"]);
+  const entries = Object.entries(files).filter(([name]) => name !== "source.sig")
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const rows = await Promise.all(entries.map(async ([name, content]) => {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(content)));
+    return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("") + "  " + name + "\n";
+  }));
+  const signature = await crypto.subtle.sign("Ed25519", key, utf8.encode("soyapack.source.v1\n" + rows.join("")));
+  const stream = exportStudioArchive({...files, "source.sig": encodeBase64(new Uint8Array(signature)) + "\n"});
+  const archive = new Uint8Array(await new Response(stream).arrayBuffer());
+  if (archive.length > maxArchive) throw new Error("The signed package is too large for Studio.");
+  return archive;
+}
+
+function downloadPack(name: string, archive: Uint8Array<ArrayBuffer>) {
+  const link = document.createElement("a");
+  const blob = new Blob([archive], {type: "application/gzip"});
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = name + ".spk";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function bindStudioSource(request: SourceRequest) {
+  const element = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+  const form = element<HTMLFormElement>("studio-source-form");
+  const controls = element<HTMLFieldSetElement>("studio-source-controls");
+  const target = element<HTMLSelectElement>("studio-source-moon");
+  const agent = element<HTMLInputElement>("studio-source-agent");
+  const archive = element<HTMLInputElement>("studio-source-archive");
+  const signer = element<HTMLInputElement>("studio-source-signer");
+  const manifest = element<HTMLTextAreaElement>("studio-source-manifest");
+  const go = element<HTMLTextAreaElement>("studio-source-go");
+  const status = element("studio-source-status");
+  const reviewPanel = element("studio-source-review");
+  const publish = element<HTMLButtonElement>("studio-source-publish");
+  const copy = JSON.parse(form.dataset.copy ?? "{}") as Record<string, string>;
+  let files: SourceFiles | null = null;
+  let imported: Uint8Array<ArrayBuffer> | null = null;
+  let reviewed: Review | null = null;
+  let owner = false;
+  const locationState = new URLSearchParams(location.search);
+  const linkedMoon = locationState.get("moon");
+  const linkedAgent = locationState.get("source");
+  const linkedDigest = locationState.get("candidate");
+  let openedReview = false;
+  const api = async <T>(targetBody: object, body: object) =>
+    (await request("source-operation", {...targetBody, ...body})).json<T>();
+
+  function resetReview() {
+    reviewed = null;
+    reviewPanel.replaceChildren();
+    publish.hidden = true;
+  }
+
+  function setFiles(name: string, content: SourceFiles) {
+    files = content;
+    agent.value = name;
+    manifest.value = files["soyapack.yaml"] ?? "";
+    go.value = files["main.go"] ?? "";
+    element("studio-source-files").hidden = false;
+    resetReview();
+  }
+
+  function appendText(label: string, text: string, parent = reviewPanel) {
+    const title = document.createElement("p");
+    title.className = "text-sm font-medium";
+    title.textContent = label;
+    const output = document.createElement("pre");
+    output.className = "overflow-auto whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-3 text-xs";
+    output.textContent = text;
+    parent.appendChild(title);
+    parent.appendChild(output);
+  }
+
+  async function packageCandidate() {
+    if (imported) return imported;
+    const key = signer.files?.[0];
+    if (!files || !key) throw new Error(copy.missing);
+    const candidate: SourceFiles = {...files, "soyapack.yaml": manifest.value};
+    if (files["main.go"] || go.value) candidate["main.go"] = go.value;
+    const signed = await sign(candidate, key);
+    signer.value = "";
+    imported = signed;
+    return signed;
+  }
+
+  async function showReview(targetBody: object, result: Review, bytes: Uint8Array<ArrayBuffer>) {
+    resetReview();
+    const next = (await unpack(bytes)).files;
+    const previous = result.base
+      ? (await unpack(decodeBase64((await api<{pack: string}>(targetBody, {mode: "download", digest: result.base})).pack))).files
+      : {};
+    appendText(copy.changes, [result.version, target.selectedOptions[0]?.text,
+      [result.at, result.time_zone].filter(Boolean).join(" "), copy.offline].filter(Boolean).join(" · "));
+    for (const file of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (file === "source.sig" || previous[file] === next[file]) continue;
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = file;
+      details.appendChild(summary);
+      if (previous[file] !== undefined) appendText(copy.previous, previous[file], details);
+      if (next[file] !== undefined) appendText(copy.candidate, next[file], details);
+      reviewPanel.appendChild(details);
+    }
+    appendText(copy.expected, result.expected);
+    appendText(copy.actual, result.output);
+    reviewed = result;
+    publish.hidden = !owner || !result.passed;
+    status.textContent = result.passed ? copy.passed : copy.failed;
+  }
+
+  archive.addEventListener("change", () => {
+    const file = archive.files?.[0];
+    if (!file) return;
+    controls.disabled = true;
+    void (async () => {
+      try {
+        if (file.size > maxArchive) throw new Error(copy.missing);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const result = await unpack(bytes);
+        imported = bytes;
+        setFiles(result.name, result.files);
+        status.textContent = "";
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+      } finally {
+        archive.value = "";
+        controls.disabled = false;
+      }
+    })();
+  });
+
+  form.addEventListener("input", (event) => {
+    if (event.target === manifest || event.target === go) imported = null;
+    if (event.target !== archive) resetReview();
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const mode = (event.submitter as HTMLButtonElement | null)?.value ?? "generate";
+    if (mode === "publish" && (!reviewed?.passed || !window.confirm(copy.confirm))) return;
+    const data = Object.fromEntries(new FormData(form));
+    const targetBody = {id: target.value, agent: agent.value.trim()};
+    controls.disabled = true;
+    status.textContent = copy.waiting;
+    void (async () => {
+      try {
+        if (mode === "generate") {
+          const {name, files} = await (await request("source-generate", data)).json<{name: string; files: SourceFiles}>();
+          imported = null;
+          setFiles(name, files);
+        } else if (mode === "export") {
+          downloadPack(targetBody.agent, await packageCandidate());
+        } else if (mode === "download") {
+          const {pack} = await api<{pack: string}>(targetBody, {mode});
+          downloadPack(targetBody.agent, decodeBase64(pack));
+        } else if (mode === "trial") {
+          resetReview();
+          const bytes = await packageCandidate();
+          const result = await api<Review>(targetBody, {mode, pack: encodeBase64(bytes), sample: data.sample, expected: data.expected});
+          await showReview(targetBody, result, bytes);
+        } else if (mode === "publish" && reviewed) {
+          const release = await api<Released>(targetBody, {mode, digest: reviewed.digest, base: reviewed.base, confirmed: true});
+          status.textContent = copy.published + " · " + release.digest;
+          resetReview();
+        }
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+      } finally {
+        if (status.textContent === copy.waiting) status.textContent = "";
+        controls.disabled = false;
+      }
+    })();
+  });
+
+  return (nodes: MoonChoice[], isOwner: boolean) => {
+    owner = isOwner;
+    const selected = target.value;
+    const online = nodes.filter((node) => node.online);
+    target.replaceChildren(new Option(copy.choose, ""), ...online.map((node) => new Option(node.label, node.id)));
+    target.value = online.some(({id}) => id === selected) ? selected : online.length === 1 ? online[0].id : "";
+    if (selected && selected !== target.value) resetReview();
+    if (openedReview || !linkedAgent || !linkedDigest || !linkedMoon || !online.some(({id}) => id === linkedMoon)) return;
+    openedReview = true;
+    element<HTMLDetailsElement>("studio-source").open = true;
+    target.value = linkedMoon;
+    const targetBody = {id: linkedMoon, agent: linkedAgent};
+    controls.disabled = true;
+    status.textContent = copy.waiting;
+    void (async () => {
+      try {
+        const result = await api<Review>(targetBody, {mode: "review", digest: linkedDigest});
+        const archive = await api<{pack: string}>(targetBody, {mode: "download", digest: linkedDigest});
+        const bytes = decodeBase64(archive.pack);
+        const unpacked = await unpack(bytes);
+        imported = bytes;
+        setFiles(unpacked.name, unpacked.files);
+        await showReview(targetBody, result, bytes);
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+      } finally {
+        controls.disabled = false;
+      }
+    })();
+  };
+}

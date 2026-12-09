@@ -6,6 +6,7 @@ import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
 import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioModelRequest, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
+import { generateSourceDraft, readSourceRequest, studioAgentName } from "../../../lib/studio-source";
 import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
@@ -64,7 +65,8 @@ type MoonContext = Pick<APIContext, "request" | "params" | "url"> & { locals: Pi
 
 export async function handleMoonOperation({ request, locals, params, url }: MoonContext): Promise<Response> {
   try {
-    const { DB: db, MOON_RELAY: relay, API_KEY_PEPPER } = runtimeEnv();
+    const env = runtimeEnv();
+    const { DB: db, MOON_RELAY: relay, API_KEY_PEPPER } = env;
     if (!db || !relay) return fail(503, "Moon service unavailable.");
     const op = params.operation;
     const now = Date.now();
@@ -101,7 +103,8 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
         await db.prepare("UPDATE moon_nodes SET last_seen_at=MAX(COALESCE(last_seen_at,0),?) WHERE id=? AND token_hash=?").bind(now, node.id, hash).run();
         const command = await stub.take(request.headers.get("X-Soya-Moon-Preview") === "sse",
           request.headers.get("X-Soya-Moon-Projects") === "v1",
-          request.headers.get("X-Soya-Moon-Agent-Chat") === "v1");
+          request.headers.get("X-Soya-Moon-Agent-Chat") === "v1",
+          request.headers.get("X-Soya-Moon-Studio-Source") === "v1");
         if (!command) return new Response(null, {status: 204});
         // A disconnected device cannot claim a command from a pending poll.
         const stillPaired = await db.prepare("SELECT id FROM moon_nodes WHERE id=? AND token_hash=?")
@@ -151,7 +154,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       }
     } else {
       const raw = request.headers.get("Authorization")?.match(/^Bearer (sk-soya-[A-Za-z0-9_.-]+)$/)?.[1];
-      if (!raw || !pepper || (op !== "projects" && op !== "save-draft" && op !== "agent-chat")) {
+      if (!raw || !pepper || (op !== "projects" && op !== "save-draft" && op !== "agent-chat" && op !== "source-generate" && op !== "source-operation")) {
         return fail(401, "Sign in to Cloud Studio.");
       }
       const key = await verifyApiKey(db, raw, pepper, now);
@@ -185,10 +188,45 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const owner = studioProjectOwner(project);
     const moonOwner = await studioWorkspaceMoonOwner(db, project);
     const moonFilter = projectMoonFilter(project, moonOwner);
+    if (op === "source-generate") {
+      const draft = readSourceRequest(await readJSON(request, 64 << 10));
+      if (!await reserveStudioModelRequest(db, project.workspaceId, now)) return fail(429, "Workspace daily authoring quota reached.");
+      return json(await generateSourceDraft(env, draft, request.signal));
+    }
+    if (op === "source-operation") {
+      const {id, agent, mode, pack, sample, expected, digest, base, confirmed} = await readJSON(request, 460 << 10);
+      if (typeof id !== "string" || !validID.test(id) || typeof agent !== "string" || !studioAgentName.test(agent)) {
+        return fail(400, "Invalid Moon or Agent ID.");
+      }
+      if (mode !== "trial" && mode !== "publish" && mode !== "download" && mode !== "status" && mode !== "validate" && mode !== "review") {
+        return fail(400, "Invalid source operation.");
+      }
+      if (mode === "publish" && (!locals.user || project.role !== "owner" || confirmed !== true)) {
+        return fail(403, "Review and confirm the release as a project owner in Studio.");
+      }
+      if (((mode === "trial" || mode === "validate") && (typeof pack !== "string" || pack.length > 436_908)) ||
+          (mode === "trial" && (!validSample(sample) || !validSample(expected)))) {
+        return fail(400, "Select a signed source pack and supply a fixture.");
+      }
+      if (mode === "publish" && (typeof digest !== "string" || !validToken.test(digest) ||
+          typeof base !== "string" || (base !== "" && !validToken.test(base)))) {
+        return fail(400, "A reviewed source package digest is required.");
+      }
+      if ((mode === "review" || (mode === "download" && digest !== undefined)) && (typeof digest !== "string" || !validToken.test(digest))) {
+        return fail(400, "Invalid source package digest.");
+      }
+      const node = await db.prepare(`SELECT id,token_hash,last_seen_at FROM moon_nodes n WHERE id=? AND ${moonFilter.sql}`)
+        .bind(id, ...moonFilter.args).first<{token_hash: string | null; last_seen_at: number | null}>();
+      if (!node) return fail(404, "Moon not found.");
+      if (!node.token_hash || (node.last_seen_at ?? 0) <= now - moonHeartbeatTimeout) return fail(503, "Moon is offline.");
+      const body = JSON.stringify({project: project.id, agent, mode, pack, sample, expected, digest, base});
+      const result = await relay.getByName(id).dispatch("studio-source", body, project.legacyOwner ? undefined : project.id);
+      return json(JSON.parse(result.body), {status: result.status});
+    }
     if (op === "agent-chat" || op === "agent-chat-key") {
       const {id, agent, mode = "ask", message = "", session = null, history = []} = await readJSON(request, 64 << 10);
       if (typeof id !== "string" || !validID.test(id) || typeof agent !== "string" ||
-          !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(agent)) return fail(400, "Invalid Moon or Agent ID.");
+          !studioAgentName.test(agent)) return fail(400, "Invalid Moon or Agent ID.");
       if (chatKeyId && !await db.prepare(`SELECT 1 FROM studio_agent_chat_keys
         WHERE key_id=? AND project_id=? AND node_id=? AND agent=?`)
         .bind(chatKeyId, project.id, id, agent).first()) return fail(404, "Agent not found.");

@@ -67,3 +67,34 @@ The client holds the transcript. A session lasts 24 hours and belongs to
 the browser user or issuing API key. Chat questions consume their own
 daily count with the workspace's configured preview limit as the ceiling.
 Status and report requests use no model calls.
+
+## Create a source Agent
+
+Open **Agent → Source Agent**, choose an authorized Moon and describe the
+program, or import a signed source SoyaPack. Review the generated Go program
+and manifest, add an independent sample and expected output, then run the
+offline trial. To sign in Studio, choose an already trusted PKCS#8 Ed25519 PEM
+key. Signing happens in the browser. Alternatively, sign with
+`soya studio sign-source --key KEY_FILE SOURCE_DIRECTORY` locally and import
+the archive created by `soya agent build SOURCE_DIRECTORY`.
+
+Moon verifies the signature with `SOYA_SOURCE_TRUSTED_KEY` and builds in the
+preloaded digest selected by `SOYA_SOURCE_BUILDER_IMAGE`. Set both in the Moon
+process environment. The trial uses the existing offline WASI profile.
+The preview passes when the output matches the expected fixture after
+trimming surrounding whitespace. Optional daily schedules use HH:MM and an
+IANA time zone. A scheduled source Agent runs its approved compiled entry
+with no model or delivery connection.
+
+Use **Approve and publish** after reviewing the source changes, file
+permissions, target and fixture output. Moon activates the exact tested
+archive and preserves the same digest across restart. Editing text or
+retrying a different candidate leaves the live release unchanged.
+Source archives sent through Studio can be up to 320 KiB compressed.
+
+The CLI uses the same request format as the Studio endpoints. Use
+`soya studio source-generate --project ID request.json` for a generated draft
+and `soya studio source-operation --project ID request.json` to validate,
+try, review or export an archive. Source trials take a Moon `id`, `agent`,
+`mode: "trial"`, Base64 `pack`, `sample` and `expected`. The owner opens
+the browser review link to approve a package tried by a CLI client.

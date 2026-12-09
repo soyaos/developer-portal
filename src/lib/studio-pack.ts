@@ -18,9 +18,9 @@ export function readStudioDraft(value: unknown): StudioDraft | null {
   return { name, description, prompt };
 }
 
-async function boundedBytes(input: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function boundedBytes(input: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
   const stream = input.getReader();
-  const result = new Uint8Array(maxArchive);
+  const result = new Uint8Array(limit);
   let length = 0;
   try {
     for (;;) {
@@ -54,9 +54,34 @@ const acceptedManifest = new Set([
 
 export async function importStudioPack(encoded: string): Promise<StudioDraft> {
   if (encoded.length > maxArchive) throw new Error("SoyaPack is too large for Studio.");
-  const compressed = Uint8Array.from(atob(encoded), (value) => value.charCodeAt(0));
-  const compressedStream = new Blob([compressed]).stream();
-  const archive = await boundedBytes(compressedStream.pipeThrough(new DecompressionStream("gzip")));
+  const files = await readStudioArchive(Uint8Array.from(atob(encoded), (value) => value.charCodeAt(0)), maxArchive);
+  const manifestBytes = files.get("soyapack.yaml");
+  if (!manifestBytes) throw new Error("SoyaPack manifest is missing.");
+  const manifest = parse(text.decode(manifestBytes), { maxAliasCount: 0 }) as Record<string, unknown> | null;
+  if (!manifest || manifest.kind !== "Agent" || manifest.spec_version !== "soyapack.v0" ||
+      typeof manifest.entry !== "string" || Object.keys(manifest).some((key) => !acceptedManifest.has(key)) ||
+      (manifest.determinism !== undefined && manifest.determinism !== "read-only") ||
+      (manifest.affinity !== undefined && manifest.affinity !== "any")) {
+    throw new Error("Studio imports single-prompt SoyaPack v0 agents. Keep packs with tools or multiple steps in their original file.");
+  }
+  const expose = manifest.expose;
+  if (expose !== undefined && (!expose || typeof expose !== "object" ||
+      Object.keys(expose).some((key) => key !== "openai_compat" && key !== "virtual_model_id") ||
+      ("openai_compat" in expose && expose.openai_compat !== "chat") ||
+      ("virtual_model_id" in expose && expose.virtual_model_id !== `soya:${manifest.name}`))) {
+    throw new Error("Studio can import agents with standard chat exposure.");
+  }
+  if (files.size !== 2 || manifest.entry === "soyapack.yaml" || !manifest.entry.endsWith(".md")) {
+    throw new Error("Studio can import a pack containing a manifest and a Markdown prompt.");
+  }
+  const entry = files.get(manifest.entry);
+  const draft = readStudioDraft({ name: manifest.name, description: manifest.description, prompt: entry && text.decode(entry) });
+  if (!draft) throw new Error("The SoyaPack must include a valid name, description and system prompt.");
+  return draft;
+}
+
+export async function readStudioArchive(compressed: Uint8Array<ArrayBuffer>, limit: number) {
+  const archive = await boundedBytes(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")), limit);
   const files = new Map<string, Uint8Array>();
   let finished = false;
   for (let offset = 0; offset + tarBlock <= archive.length;) {
@@ -84,29 +109,8 @@ export async function importStudioPack(encoded: string): Promise<StudioDraft> {
     }
     offset += Math.ceil(size / tarBlock) * tarBlock;
   }
-  const manifestBytes = files.get("soyapack.yaml");
-  if (!finished || !manifestBytes) throw new Error("SoyaPack manifest is missing.");
-  const manifest = parse(text.decode(manifestBytes), { maxAliasCount: 0 }) as Record<string, unknown> | null;
-  if (!manifest || manifest.kind !== "Agent" || manifest.spec_version !== "soyapack.v0" ||
-      typeof manifest.entry !== "string" || Object.keys(manifest).some((key) => !acceptedManifest.has(key)) ||
-      (manifest.determinism !== undefined && manifest.determinism !== "read-only") ||
-      (manifest.affinity !== undefined && manifest.affinity !== "any")) {
-    throw new Error("Studio imports single-prompt SoyaPack v0 agents. Keep packs with tools or multiple steps in their original file.");
-  }
-  const expose = manifest.expose;
-  if (expose !== undefined && (!expose || typeof expose !== "object" ||
-      Object.keys(expose).some((key) => key !== "openai_compat" && key !== "virtual_model_id") ||
-      ("openai_compat" in expose && expose.openai_compat !== "chat") ||
-      ("virtual_model_id" in expose && expose.virtual_model_id !== `soya:${manifest.name}`))) {
-    throw new Error("Studio can import agents with standard chat exposure.");
-  }
-  if (files.size !== 2 || manifest.entry === "soyapack.yaml" || !manifest.entry.endsWith(".md")) {
-    throw new Error("Studio can import a pack containing a manifest and a Markdown prompt.");
-  }
-  const entry = files.get(manifest.entry);
-  const draft = readStudioDraft({ name: manifest.name, description: manifest.description, prompt: entry && text.decode(entry) });
-  if (!draft) throw new Error("The SoyaPack must include a valid name, description and system prompt.");
-  return draft;
+  if (!finished) throw new Error("Incomplete SoyaPack archive.");
+  return files;
 }
 
 function tarEntry(name: string, body: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -124,6 +128,19 @@ function tarEntry(name: string, body: Uint8Array): Uint8Array<ArrayBuffer> {
   return header;
 }
 
+export function exportStudioArchive(files: Record<string, string>): ReadableStream<Uint8Array> {
+  const entries = Object.entries(files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return new Blob([
+    ...entries.map(([name, content]) => {
+      if (!/^[A-Za-z0-9._/-]{1,100}$/.test(name) || name.split("/").some((part) => !part || part === "." || part === "..")) {
+        throw new Error("Invalid SoyaPack path.");
+      }
+      return tarEntry(name, utf8.encode(content));
+    }),
+    new Uint8Array(tarBlock * 2),
+  ]).stream().pipeThrough(new CompressionStream("gzip"));
+}
+
 export function exportStudioPack(draft: StudioDraft): ReadableStream<Uint8Array> {
   const manifest = stringify({
     spec_version: "soyapack.v0", kind: "Agent", name: draft.name, version: "0.1.0",
@@ -131,9 +148,5 @@ export function exportStudioPack(draft: StudioDraft): ReadableStream<Uint8Array>
     runtime: { compat: ">=0.1.0 <0.2.0" }, determinism: "read-only", entry: "prompt.md",
     expose: { openai_compat: "chat", virtual_model_id: `soya:${draft.name}` },
   });
-  return new Blob([
-    tarEntry("prompt.md", utf8.encode(draft.prompt)),
-    tarEntry("soyapack.yaml", utf8.encode(manifest)),
-    new Uint8Array(tarBlock * 2),
-  ]).stream().pipeThrough(new CompressionStream("gzip"));
+  return exportStudioArchive({"prompt.md": draft.prompt, "soyapack.yaml": manifest});
 }

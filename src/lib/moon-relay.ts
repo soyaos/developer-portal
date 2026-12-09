@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { recordPreview, type PreviewRun } from "./studio-preview";
 
-export type MoonAction = "list" | "save" | "preview" | "publish" | "agent-chat";
-export type MoonCommand = { id: string; action: MoonAction; body: string; stream?: true; project?: string; capability?: "agent-chat" };
+export type MoonAction = "list" | "save" | "preview" | "publish" | "agent-chat" | "studio-source";
+export type MoonCommand = { id: string; action: MoonAction; body: string; stream?: true; project?: string; capability?: "agent-chat" | "studio-source" };
 export type MoonResult = { status: number; body: string };
 
 type Pending = {
@@ -11,11 +11,11 @@ type Pending = {
   finish: (result: MoonResult) => void | Promise<void>;
   delta?: (text: string) => boolean;
 };
-type Poll = { streaming: boolean; projects: boolean; chat: boolean; finish: (command: MoonCommand | null) => void };
+type Poll = { streaming: boolean; projects: boolean; chat: boolean; source: boolean; finish: (command: MoonCommand | null) => void };
 
-function supports(command: MoonCommand, poll: Pick<Poll, "streaming" | "projects" | "chat">): boolean {
+function supports(command: MoonCommand, poll: Pick<Poll, "streaming" | "projects" | "chat" | "source">): boolean {
   return (!command.stream || poll.streaming) && (!command.project || poll.projects) &&
-    (!command.capability || poll.chat);
+    (command.capability !== "agent-chat" || poll.chat) && (command.capability !== "studio-source" || poll.source);
 }
 
 const busy = { status: 409, body: '{"error":"Moon is busy."}' };
@@ -32,9 +32,10 @@ export class MoonRelay extends DurableObject<PortalEnv> {
 
   dispatch(action: MoonAction, body: string, project?: string): Promise<MoonResult> {
     if (this.pending) return Promise.resolve(busy);
-    const command = {id: crypto.randomUUID(), action, body, project};
+    const command: MoonCommand = {id: crypto.randomUUID(), action, body, project,
+      ...(action === "studio-source" ? { capability: "studio-source" } : {})};
     return new Promise((resolve) => {
-      this.start(command, resolve, 48_000);
+      this.start(command, resolve, action === "studio-source" ? 250_000 : 48_000);
     });
   }
 
@@ -115,9 +116,9 @@ export class MoonRelay extends DurableObject<PortalEnv> {
     }});
   }
 
-  take(streaming = false, projects = false, chat = false): Promise<MoonCommand | null> {
+  take(streaming = false, projects = false, chat = false, source = false): Promise<MoonCommand | null> {
     if (this.pending && !this.pending.sent) {
-      if (supports(this.pending.command, {streaming, projects, chat})) {
+      if (supports(this.pending.command, {streaming, projects, chat, source})) {
         this.pending.sent = true;
         return Promise.resolve(this.pending.command);
       }
@@ -131,7 +132,7 @@ export class MoonRelay extends DurableObject<PortalEnv> {
         resolve(command);
       };
       const timer = setTimeout(() => finish(null), 18_000);
-      this.poll = {streaming, projects, chat, finish};
+      this.poll = {streaming, projects, chat, source, finish};
     });
   }
 

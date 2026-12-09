@@ -1,4 +1,5 @@
 ---
+import StudioSourceAuthor from "../components/StudioSourceAuthor.astro";
 import StudioOverview from "../components/StudioOverview";
 import { studioOverviewCopy } from "../lib/studio-overview-copy";
 import Base from "../layouts/Base.astro";
@@ -210,6 +211,7 @@ const examples = studioExamples[locale];
             </div>
             <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
           </form>
+          <StudioSourceAuthor locale={locale} field={field} button={button} panelCard={panelCard} />
           <form id="studio-agent-chat" class:list={[panelCard, "mt-5 grid gap-4"]} data-copy={JSON.stringify(chatCopy)}>
             <h3 class="text-lg font-semibold">{chatCopy.heading}</h3>
             <fieldset id="studio-chat-controls" class="grid gap-4">

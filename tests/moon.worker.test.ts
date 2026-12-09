@@ -378,3 +378,39 @@ it("accounts for model Chat separately from Studio previews and rejects an old M
   expect(await env.DB.prepare("SELECT requests FROM studio_workspace_chat_usage WHERE workspace_id=?")
     .bind(project.workspaceId).first()).toEqual({requests: 1});
 });
+
+it("keeps source authoring scoped to the selected project and requires browser approval to publish", async () => {
+  const user = createSession({id: 91403, login: "source-owner", name: null, avatarUrl: null}, Date.now());
+  const {projects: [project]} = await (await post("projects", {}, user)).json<{projects: {id: string}[]}>();
+  const {code, id} = await (await post("create", {label: "Source Moon"}, user)).json<{code: string; id: string}>();
+  const {token} = await (await post("pair", {code}, user)).json<{token: string}>();
+  const {key} = await (await post("cli-key", {}, user)).json<{key: string}>();
+  const agent = "offline-daily";
+  const archive = {id, agent, mode: "trial", pack: btoa("signed source archive"), sample: "two items", expected: "2"};
+  const release = {id, agent, mode: "publish", digest: "1".repeat(64), base: "", confirmed: true};
+  const external = (body: unknown) => {
+    const url = new URL("/moon/v1/source-operation?project=" + project.id, origin);
+    return handleMoonOperation({url, params: {operation: "source-operation"}, locals: {user: null},
+      request: new Request(url, {method: "POST", headers: {Authorization: "Bearer " + key}, body: JSON.stringify(body)})});
+  };
+  expect((await post("source-operation", archive, other, "", origin, false, project.id)).status).toBe(404);
+  expect((await external(release)).status).toBe(403);
+  expect((await post("source-operation", {...release, confirmed: false}, user)).status).toBe(403);
+  const pending = external(archive);
+  const url = new URL("/moon/v1/pull", origin);
+  const delivered = async () => (await handleMoonOperation({url, params: {operation: "pull"},
+    locals: {user: null}, request: new Request(url, {method: "POST", headers: {
+      Authorization: "Bearer " + token, "X-Soya-Moon-Studio-Source": "v1",
+    }})})).json<{id: string}>();
+  const command = await delivered();
+  expect(command).toMatchObject({action: "studio-source", body: {
+    project: project.id, agent, mode: "trial", pack: archive.pack, sample: archive.sample, expected: archive.expected,
+  }});
+  await post("result", {id: command.id, status: 200, body: {passed: true, digest: release.digest, base: ""}}, user, token);
+  expect(await (await pending).json()).toMatchObject({passed: true, digest: release.digest});
+  const publish = post("source-operation", release, user);
+  const approval = await delivered();
+  expect(approval).toMatchObject({action: "studio-source", body: {mode: "publish", agent, digest: release.digest}});
+  await post("result", {id: approval.id, status: 200, body: {digest: release.digest}}, user, token);
+  expect((await publish).status).toBe(200);
+});

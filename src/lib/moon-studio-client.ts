@@ -1,5 +1,6 @@
 import type { StudioDraft } from "./studio-pack";
 import type { StudioProject } from "./studio-projects";
+import { bindStudioSource } from "./studio-source-client";
 import type { StudioExample } from "./studio-examples";
 
 type Moon = { id: string; label: string; online: boolean; paired: boolean };
@@ -62,6 +63,8 @@ async function request(operation: string, body: unknown): Promise<Response> {
   }
   return response;
 }
+
+const refreshSourceTargets = bindStudioSource(request);
 
 async function api<T = unknown>(operation: string, body: unknown = {}): Promise<T> {
   const response = await request(operation, body);
@@ -341,6 +344,7 @@ function onlineActions() {
 }
 
 function renderNodes() {
+  refreshSourceTargets(nodes, workspaceOwner);
   const selected = target.value;
   target.replaceChildren(new Option(copy.select, ""), ...nodes.map((node) => {
     const option = new Option(node.label, node.id);
