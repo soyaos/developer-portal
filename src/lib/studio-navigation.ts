@@ -11,9 +11,19 @@ export function studioProjectUrl(current: URL, project: string | null, panel = c
   return url;
 }
 
-export function workspaceProject(projects: StudioProject[], workspaceId: string, recentId: string | null) {
+export function studioWorkspaceUrl(
+  current: URL,
+  projects: StudioProject[],
+  workspaceId: string,
+  recentId: string | null,
+  projectPanel: string,
+) {
+  const currentId = current.searchParams.get("project");
   const available = projects.filter((project) => project.workspaceId === workspaceId);
-  return available.find((project) => project.id === recentId) ?? available[0];
+  const project = available.find((item) => item.id === currentId)
+    ?? available.find((item) => item.id === recentId)
+    ?? available[0];
+  if (project) return studioProjectUrl(current, project.id, projectPanel);
 }
 
 export function bindStudioBreadcrumb(root: HTMLElement) {

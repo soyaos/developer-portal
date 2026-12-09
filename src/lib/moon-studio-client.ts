@@ -1,6 +1,6 @@
 import { consumeMoonStream } from "./moon-stream";
 import type { StudioDraft } from "./studio-pack";
-import { bindStudioBreadcrumb, studioProjectUrl, workspaceProject } from "./studio-navigation";
+import { bindStudioBreadcrumb, studioProjectUrl, studioWorkspaceUrl } from "./studio-navigation";
 import type { StudioProject } from "./studio-projects";
 import { bindStudioSource } from "./studio-source-client";
 import type { StudioExample } from "./studio-examples";
@@ -282,16 +282,14 @@ function renderBreadcrumb(projects: StudioProject[], project: StudioProject | un
     button.disabled = scope === "project" && !project;
   }
   const workspaceChoices = element("studio-choices-workspace");
-  const workspaceHashes = new Set(["workspace-projects", "workspace-members", "workspace-settings"]);
+  const currentUrl = new URL(location.href);
   const panel = location.hash.slice(1);
   const keepPage = ["agents", "agents-prompt", "agents-drafts", "agents-deployed-chat", "runs", "releases", "nodes"].includes(panel);
   const nextPanel = keepPage ? panel : "overview";
   const workspaces = new Map(projects.map((item) => [item.workspaceId, item.workspaceName]));
-  workspaceChoices.replaceChildren(...[...workspaces].map(([id, name]) => {
-    const selected = id === project?.workspaceId;
-    const next = workspaceProject(projects, id, recentProject(id));
-    return scopeRow(workspaceChoices, projectLink(selected ? projectId : next?.id ?? null,
-      selected && workspaceHashes.has(panel) ? panel : nextPanel), name, selected);
+  workspaceChoices.replaceChildren(...[...workspaces].flatMap(([id, name]) => {
+    const destination = studioWorkspaceUrl(currentUrl, projects, id, recentProject(id), nextPanel);
+    return destination ? [scopeRow(workspaceChoices, destination, name, id === project?.workspaceId)] : [];
   }));
   const projectChoices = element("studio-choices-project");
   const projectList = element("studio-workspace-project-list");
@@ -319,7 +317,7 @@ async function refreshProjects() {
   workspaceOwner = project?.role === "owner";
   productionProject = workspaceOwner ? project?.id : undefined;
   projectCatalogLoaded = true;
-  if (project && (projectId || !["", "#overview"].includes(location.hash))) setRecentProject(project);
+  if (project && projectId) setRecentProject(project);
   renderBreadcrumb(projects, project);
   element("studio-chat-key-revision").hidden = !workspaceOwner;
   for (const button of chat.querySelectorAll<HTMLButtonElement>('button[value="run"],button[value="key"]')) {
