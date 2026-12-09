@@ -72,7 +72,8 @@ Status and report requests use no model calls.
 
 For a production report, a project owner can select **Production report**
 in **Agent → Source Agent** and describe the workload, report, and delivery
-requirements in natural language. Review the generated source and connection
+requirements in natural language. Send a follow-up in the same panel to
+revise the current draft. Review the generated source and connection
 grants before signing. Export the signed package and open the selected
 Moon's local Studio from **Production source Agent**. Configure the local
 connection files and schedule there, then run the no-delivery preflight.

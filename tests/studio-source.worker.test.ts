@@ -41,6 +41,14 @@ it("authors a trusted production draft from the request and leaves scheduling to
     .rejects.toThrow(/ended before/);
   expect(run.mock.lastCall?.[1].stream).toBe(true);
   expect(run.mock.lastCall?.[1].chat_template_kwargs).toEqual({enable_thinking: false});
+  run.mockResolvedValueOnce(new Response(output).body);
+  const followUp = readSourceRequest({...input, instruction: "Keep the report, add a status ranking.", previousSource: go});
+  await expect(readProductionSourceDraft(await streamProductionSourceDraft(env, followUp, new AbortController().signal)))
+    .resolves.toEqual(draft);
+  expect(JSON.parse(run.mock.lastCall?.[1].messages[1].content)).toMatchObject({
+    request: followUp.instruction, currentSource: go,
+  });
+  expect(() => readSourceRequest({...input, profile: "offline-v1", previousSource: go})).toThrow();
 });
 
 it("uses only parsed run codes and binds a proposed revision to the active signed source", async () => {

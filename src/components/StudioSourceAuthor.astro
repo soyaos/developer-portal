@@ -7,6 +7,8 @@ const copy = locale === "en" ? {
   downloadDraft: "Export candidate", downloadRelease: "Export published source", trial: "Run offline trial",
   publish: "Approve and publish", rollback: "Roll back", sample: "Fixture input", expected: "Expected output",
   profile: "Runtime", offlineProfile: "Offline", productionProfile: "Production report",
+  conversation: "Draft conversation", send: "Send requirements", followUp: "Send follow-up",
+  you: "You", drafted: "Studio generated a source draft.", revised: "Studio revised the draft.",
   unsigned: "Download unsigned draft",
   production: "Production drafts request Kubernetes log and DingTalk permissions. Review the source before signing. Export the signed package for no-delivery preflight and scheduling in the target Moon’s local Studio.",
   actual: "Trial output", source: "Go source", manifest: "Manifest", waiting: "Working…", passed: "Fixture passed",
@@ -21,6 +23,8 @@ const copy = locale === "en" ? {
   downloadDraft: "匯出候選", downloadRelease: "匯出已發佈原始碼", trial: "離線試跑",
   publish: "確認並發佈", rollback: "回復上一版", sample: "樣例輸入", expected: "預期輸出",
   profile: "執行環境", offlineProfile: "離線", productionProfile: "生產報告",
+  conversation: "草稿對話", send: "傳送需求", followUp: "繼續對話",
+  you: "你", drafted: "Studio 已產生原始碼草稿。", revised: "Studio 已依照回饋修訂草稿。",
   unsigned: "下載未簽名草稿",
   production: "生產草稿要求 Kubernetes 日誌與釘釘權限。簽名前請審閱原始碼。匯出已簽名套件，在目標 Moon 的本機 Studio 進行無投遞預檢並設定排程。",
   actual: "試跑輸出", source: "Go 原始碼", manifest: "套件資訊", waiting: "處理中…", passed: "樣例通過",
@@ -35,6 +39,8 @@ const copy = locale === "en" ? {
   downloadDraft: "导出候选", downloadRelease: "导出已发布源码", trial: "离线试跑",
   publish: "确认并发布", rollback: "回滚上一版", sample: "样例输入", expected: "预期输出",
   profile: "运行环境", offlineProfile: "离线", productionProfile: "生产报告",
+  conversation: "草稿对话", send: "发送需求", followUp: "继续对话",
+  you: "你", drafted: "Studio 已生成源码草稿。", revised: "Studio 已根据反馈修订草稿。",
   unsigned: "下载未签名草稿",
   production: "生产草稿要求 Kubernetes 日志和钉钉权限。签名前请审阅源码。导出已签名套件，在目标 Moon 的本机 Studio 做无投递预检并配置调度。",
   actual: "试跑输出", source: "Go 源码", manifest: "包清单", waiting: "处理中…", passed: "样例通过",
@@ -60,6 +66,7 @@ const copy = locale === "en" ? {
           <option value="trusted-moon-v1" disabled>{copy.productionProfile}</option>
         </select>
       </label>
+      <ol id="studio-source-conversation" aria-label={copy.conversation} aria-live="polite" class="grid gap-2 text-sm" hidden></ol>
       <label class="grid gap-1 text-sm">{copy.instruction}<textarea class={field} name="instruction" rows="3" maxlength="8192"></textarea></label>
       <div class="grid gap-3 md:grid-cols-2" id="studio-source-schedule">
         <label class="grid gap-1 text-sm">{copy.at}<input class={field} type="time" name="at" /></label>
@@ -69,7 +76,7 @@ const copy = locale === "en" ? {
         <label class="grid gap-1 text-sm">{copy.archive}<input id="studio-source-archive" type="file" accept=".spk,application/gzip" class="w-full text-sm" /></label>
         <label class="grid gap-1 text-sm">{copy.signer}<input id="studio-source-signer" type="file" accept=".pem" class="w-full text-sm" /></label>
       </div>
-      <button class:list={[button, "justify-self-start"]} type="submit" value="generate">{copy.generate}</button>
+      <button class:list={[button, "justify-self-start"]} type="submit" value="generate" id="studio-source-generate">{copy.generate}</button>
       <div id="studio-source-files" class="grid gap-3" hidden>
         <label class="grid gap-1 text-sm">{copy.manifest}<textarea id="studio-source-manifest" class:list={[field, "font-mono"]} rows="6"></textarea></label>
         <label class="grid gap-1 text-sm">{copy.source}<textarea id="studio-source-go" class:list={[field, "font-mono"]} rows="10"></textarea></label>

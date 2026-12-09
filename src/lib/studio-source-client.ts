@@ -124,12 +124,16 @@ export function bindStudioSource(request: SourceRequest) {
   const signer = element<HTMLInputElement>("studio-source-signer");
   const manifest = element<HTMLTextAreaElement>("studio-source-manifest");
   const go = element<HTMLTextAreaElement>("studio-source-go");
+  const instruction = form.elements.namedItem("instruction") as HTMLTextAreaElement;
+  const conversation = element<HTMLOListElement>("studio-source-conversation");
+  const generate = element<HTMLButtonElement>("studio-source-generate");
   const status = element("studio-source-status");
   const reviewPanel = element("studio-source-review");
   const publish = element<HTMLButtonElement>("studio-source-publish");
   const rollback = element<HTMLButtonElement>("studio-source-rollback");
   const copy = JSON.parse(form.dataset.copy ?? "{}") as Record<string, string>;
   let files: SourceFiles | null = null;
+  let draftAgent = "";
   let imported: Uint8Array<ArrayBuffer> | null = null;
   let reviewed: Review | null = null;
   let owner = false;
@@ -153,10 +157,14 @@ export function bindStudioSource(request: SourceRequest) {
     element("studio-source-unsigned").hidden = !production;
     element("studio-source-permissions").textContent = production ? copy.production : copy.offline;
     rollback.hidden = production || !owner;
+    const continuing = Boolean(draftAgent) && draftAgent === agent.value.trim();
+    conversation.hidden = !production || !continuing || !conversation.childElementCount;
+    generate.textContent = production ? (continuing ? copy.followUp : copy.send) : copy.generate;
   }
 
   function setFiles(name: string, content: SourceFiles) {
     files = content;
+    draftAgent = name;
     agent.value = name;
     manifest.value = files["soyapack.yaml"] ?? "";
     profile.value = parse(manifest.value, {maxAliasCount: 0})?.source?.profile ?? "offline-v1";
@@ -164,6 +172,21 @@ export function bindStudioSource(request: SourceRequest) {
     go.value = files["main.go"] ?? "";
     element("studio-source-files").hidden = false;
     resetReview();
+  }
+
+  function addDraftTurn(message: string, previous: boolean) {
+    if (!previous) conversation.replaceChildren();
+    for (const [label, content] of [[copy.you, message], ["Studio", previous ? copy.revised : copy.drafted]]) {
+      const entry = document.createElement("li");
+      entry.className = "whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-3";
+      const speaker = document.createElement("strong");
+      speaker.textContent = label + " ";
+      entry.appendChild(speaker);
+      entry.appendChild(document.createTextNode(content));
+      conversation.appendChild(entry);
+    }
+    instruction.value = "";
+    renderProfile();
   }
 
   function appendText(label: string, text: string, parent = reviewPanel) {
@@ -231,6 +254,7 @@ export function bindStudioSource(request: SourceRequest) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const result = await unpack(bytes);
         if (result.profile === productionProfile && !owner) throw new Error(copy.unavailable);
+        conversation.replaceChildren();
         imported = result.profile === productionProfile && !result.files["source.sig"] ? null : bytes;
         setFiles(result.name, result.files);
         status.textContent = "";
@@ -249,20 +273,26 @@ export function bindStudioSource(request: SourceRequest) {
   });
   profile.addEventListener("change", () => {
     files = null;
+    draftAgent = "";
     imported = null;
+    conversation.replaceChildren();
     element("studio-source-files").hidden = true;
     renderProfile();
   });
+  agent.addEventListener("input", renderProfile);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const mode = (event.submitter as HTMLButtonElement | null)?.value ?? "generate";
     if (mode === "publish" && (!reviewed?.passed || !window.confirm(copy.confirm))) return;
     const data = Object.fromEntries(new FormData(form));
-    if (profile.value === productionProfile) {
+    const production = profile.value === productionProfile;
+    const previous = production && draftAgent === agent.value.trim() && files ? go.value : "";
+    if (production) {
       if (!owner || !["generate", "export", "unsigned"].includes(mode)) return;
       data.at = "";
       data.zone = "";
+      if (mode === "generate" && previous) data.previousSource = previous;
     }
     const targetBody = {id: target.value, agent: agent.value.trim()};
     controls.disabled = true;
@@ -275,7 +305,11 @@ export function bindStudioSource(request: SourceRequest) {
             ? await readProductionSourceDraft(response)
             : await response.json<{name: string; files: SourceFiles}>();
           imported = null;
-          setFiles(result.name, result.files);
+          const content = previous && files
+            ? {...files, "soyapack.yaml": manifest.value, "main.go": result.files["main.go"]}
+            : result.files;
+          setFiles(result.name, content);
+          if (production) addDraftTurn(String(data.instruction), Boolean(previous));
         } else if (mode === "export") {
           downloadPack(targetBody.agent, await packageCandidate());
         } else if (mode === "unsigned" && profile.value === productionProfile) {

@@ -193,7 +193,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const moonOwner = await studioWorkspaceMoonOwner(db, project);
     const moonFilter = projectMoonFilter(project, moonOwner);
     if (op === "source-generate") {
-      const draft = readSourceRequest(await readJSON(request, 64 << 10));
+      const draft = readSourceRequest(await readJSON(request, 128 << 10));
       if (draft.profile === productionSourceProfile && (!locals.user || project.role !== "owner")) {
         return fail(403, "A project owner must author the production Agent in Studio.");
       }
