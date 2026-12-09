@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { exportStudioArchive } from "../src/lib/studio-pack";
-import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft } from "../src/lib/studio-source";
+import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft, streamProductionSourceDraft } from "../src/lib/studio-source";
 
 it("authors a trusted production draft from the request and leaves scheduling to the Moon", async () => {
   const go = 'package main\nfunc main() { println("fixture") }';
@@ -26,6 +26,16 @@ it("authors a trusted production draft from the request and leaves scheduling to
   expect(() => readSourceRequest({...input, profile: "arbitrary-native"})).toThrow();
   run.mockResolvedValueOnce({choices: [{finish_reason: "length", message: {content: go}}]});
   await expect(generateSourceDraft(env, readSourceRequest(input), new AbortController().signal)).rejects.toThrow(/before finishing/);
+  const output = `data: ${JSON.stringify({choices: [{delta: {content: go}}]})}\n\ndata: [DONE]\n\n`;
+  run.mockResolvedValueOnce(new ReadableStream({
+    start(controller) {
+      for (const piece of [output.slice(0, 29), output.slice(29)]) controller.enqueue(new TextEncoder().encode(piece));
+      controller.close();
+    },
+  }));
+  const streamed = streamProductionSourceDraft(env, readSourceRequest(input), new AbortController().signal);
+  await expect(streamed.json()).resolves.toEqual(draft);
+  expect(run.mock.lastCall?.[1].stream).toBe(true);
 });
 
 it("uses only parsed run codes and binds a proposed revision to the active signed source", async () => {

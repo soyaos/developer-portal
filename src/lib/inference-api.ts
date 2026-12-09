@@ -423,7 +423,7 @@ function openAiChunk(
   })}\n\n`;
 }
 
-function streamDelta(value: unknown): string | null {
+export function streamDelta(value: unknown): string | null {
   if (!isRecord(value)) return null;
   if (typeof value.response === "string") return value.response;
   if (!Array.isArray(value.choices) || !isRecord(value.choices[0])) return null;
@@ -437,13 +437,13 @@ function streamDelta(value: unknown): string | null {
   return null;
 }
 
-function parseSseEvents(buffer: string): { events: string[]; rest: string } {
+export function parseSseEvents(buffer: string): { events: string[]; rest: string } {
   const normalized = buffer.replace(/\r\n/g, "\n");
   const parts = normalized.split("\n\n");
   return { events: parts.slice(0, -1), rest: parts.at(-1) ?? "" };
 }
 
-function eventData(event: string): string {
+export function eventData(event: string): string {
   return event
     .split("\n")
     .filter((line) => line.startsWith("data:"))

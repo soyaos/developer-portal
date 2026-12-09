@@ -223,9 +223,10 @@ export function bindStudioSource(request: SourceRequest) {
     void (async () => {
       try {
         if (mode === "generate") {
-          const {name, files} = await (await request("source-generate", data)).json<{name: string; files: SourceFiles}>();
+          const result = await (await request("source-generate", data)).json<{name: string; files: SourceFiles} | {error: string}>();
+          if ("error" in result) throw new Error(result.error);
           imported = null;
-          setFiles(name, files);
+          setFiles(result.name, result.files);
         } else if (mode === "export") {
           downloadPack(targetBody.agent, await packageCandidate());
         } else if (mode === "unsigned" && profile.value === productionProfile) {
