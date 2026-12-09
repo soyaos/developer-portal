@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { studioProjectUrl, studioWorkspaceUrl } from "../src/lib/studio-navigation";
+import { selectStudioAgentView, studioProjectUrl, studioWorkspaceUrl } from "../src/lib/studio-navigation";
 import type { StudioProject } from "../src/lib/studio-projects";
 
 const projects: StudioProject[] = [
@@ -38,4 +38,27 @@ describe("Studio scope navigation", () => {
     expect(next.href).toBe("https://developer.soyaos.ai/studio?project=recent#agents");
     expect(studioProjectUrl(next, null, "overview").href).toBe("https://developer.soyaos.ai/studio#overview");
   });
+});
+
+it("resolves each Agent tab from its link and marks only that tab current", () => {
+  const routes = [
+    ["conversation", "#agents"],
+    ["prompt", "#agents-prompt"],
+    ["drafts", "#agents-drafts"],
+    ["deployed-chat", "#agents-deployed-chat"],
+  ];
+  const links = routes.map(([view, hash]) => {
+    const attributes = new Map([["href", hash]]);
+    return {
+      dataset: {agentViewLink: view},
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) => { attributes.set(name, value); },
+      removeAttribute: (name: string) => { attributes.delete(name); },
+    };
+  });
+  for (const [view, hash] of routes) {
+    expect(selectStudioAgentView(links, hash)).toBe(view);
+    expect(links.filter((link) => link.getAttribute("aria-current") === "location")
+      .map((link) => link.dataset.agentViewLink)).toEqual([view]);
+  }
 });

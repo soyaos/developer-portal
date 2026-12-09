@@ -1,6 +1,6 @@
 import { consumeMoonStream } from "./moon-stream";
 import type { StudioDraft } from "./studio-pack";
-import { bindStudioBreadcrumb, studioProjectUrl, studioWorkspaceUrl } from "./studio-navigation";
+import { bindStudioBreadcrumb, selectStudioAgentView, studioProjectUrl, studioWorkspaceUrl } from "./studio-navigation";
 import type { StudioProject } from "./studio-projects";
 import { bindStudioSource } from "./studio-source-client";
 import type { StudioExample } from "./studio-examples";
@@ -100,8 +100,8 @@ async function runPreview(draft: StudioDraft, sample: string) {
 function showPanel() {
   const panels = [...workspace.querySelectorAll<HTMLElement>("[data-studio-panel]")];
   const hash = location.hash.slice(1);
-  const agentLinks = [...workspace.querySelectorAll<HTMLElement>("[data-agent-view-link]")];
-  const agentView = agentLinks.find((link) => link.getAttribute("href") === location.hash)?.dataset.agentView ?? "conversation";
+  const agentLinks = [...workspace.querySelectorAll<HTMLAnchorElement>("[data-agent-view-link]")];
+  const agentView = selectStudioAgentView(agentLinks, location.hash);
   const requested = agentView !== "conversation" ? "agents" : hash.startsWith("project-settings-") ? "project-settings" : hash;
   const ownerRoute = ["workspace-settings", "workspace-members", "create-project"].includes(requested);
   const active = panels.some((panel) => panel.dataset.studioPanel === requested)
@@ -115,10 +115,6 @@ function showPanel() {
   for (const panel of panels) panel.hidden = panel !== current;
   for (const view of workspace.querySelectorAll<HTMLElement>("[data-agent-view]")) {
     view.hidden = view.dataset.agentView !== agentView;
-  }
-  for (const link of agentLinks) {
-    if (link.dataset.agentView === agentView) link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
   }
   element("studio-prompt-target").hidden = agentView !== "prompt" && agentView !== "drafts";
   const settingsLinks = [...workspace.querySelectorAll<HTMLElement>("[data-project-view-link]:not([hidden])")];

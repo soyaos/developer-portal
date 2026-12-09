@@ -26,6 +26,20 @@ export function studioWorkspaceUrl(
   if (project) return studioProjectUrl(current, project.id, projectPanel);
 }
 
+type AgentViewLink = Pick<HTMLAnchorElement, "dataset" | "getAttribute"> & {
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+};
+
+export function selectStudioAgentView(links: AgentViewLink[], hash: string) {
+  const view = links.find((link) => link.getAttribute("href") === hash)?.dataset.agentViewLink ?? "conversation";
+  for (const link of links) {
+    if (link.dataset.agentViewLink === view) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+  return view;
+}
+
 export function bindStudioBreadcrumb(root: HTMLElement) {
   const crumbs = [...root.querySelectorAll<HTMLButtonElement>(".studio-crumb-trigger")];
   function setOpen(button: HTMLButtonElement, open: boolean) {
