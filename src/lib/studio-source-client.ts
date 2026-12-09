@@ -155,8 +155,8 @@ export function bindStudioSource(request: SourceRequest) {
 
   function renderProfile() {
     const production = profile.value === productionProfile;
-    for (const id of ["schedule", "fixture", "trial", "download"]) element("studio-source-" + id).hidden = production;
-    element("studio-source-unsigned").hidden = !production;
+    for (const id of ["schedule", "fixture", "trial", "download", "signing", "export"]) element("studio-source-" + id).hidden = production;
+    element("studio-source-production-export").hidden = !production;
     element("studio-source-permissions").textContent = production ? copy.production : copy.offline;
     rollback.hidden = production || !owner;
     reviewDraft.disabled = !files;
@@ -306,7 +306,7 @@ export function bindStudioSource(request: SourceRequest) {
     const production = profile.value === productionProfile;
     const previous = production && draftAgent === agent.value.trim() && files ? go.value : "";
     if (production) {
-      if (!owner || !["generate", "export", "unsigned"].includes(mode)) return;
+      if (!owner || !["generate", "production-export"].includes(mode)) return;
       data.at = "";
       data.zone = "";
       if (mode === "generate" && previous) data.previousSource = previous;
@@ -329,11 +329,11 @@ export function bindStudioSource(request: SourceRequest) {
           if (production) addDraftTurn(String(data.instruction), Boolean(previous));
         } else if (mode === "export") {
           downloadPack(targetBody.agent, await packageCandidate());
-        } else if (mode === "unsigned" && profile.value === productionProfile) {
+        } else if (mode === "production-export") {
           const candidate = candidateFiles();
           delete candidate["source.sig"];
           const bytes = new Uint8Array(await new Response(exportStudioArchive(candidate)).arrayBuffer());
-          downloadPack(targetBody.agent, bytes, "-draft.spk");
+          downloadPack(targetBody.agent, bytes);
         } else if (mode === "download") {
           const {pack} = await api<{pack: string}>(targetBody, {mode});
           downloadPack(targetBody.agent, decodeBase64(pack));

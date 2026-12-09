@@ -3,14 +3,14 @@ const { locale, field, button, primary, panelCard } = Astro.props;
 const copy = locale === "en" ? {
   title: "Source Agent", draftSettings: "Draft settings", reviewDraft: "Review draft", resetDraft: "Start a new draft and discard the current one?", guide: "Describe the data sources, schedule, and output you need.", moon: "Target Moon", agent: "Agent ID", version: "Version", description: "Purpose",
   instruction: "What should the Agent do?", at: "Daily run time (optional)", zone: "Time zone",
-  generate: "Generate source", archive: "Import signed .spk", signer: "Trusted Ed25519 key (local PEM file)",
+  generate: "Generate source", archive: "Import source .spk", signer: "Trusted Ed25519 key (local PEM file)",
   downloadDraft: "Export candidate", downloadRelease: "Export published source", trial: "Run offline trial",
   publish: "Approve and publish", rollback: "Roll back", sample: "Fixture input", expected: "Expected output",
   profile: "Runtime", offlineProfile: "Offline", productionProfile: "Production report",
   conversation: "Draft conversation", send: "Send requirements", followUp: "Send follow-up",
   you: "You", drafted: "Studio generated a source draft.", revised: "Studio revised the draft.",
-  unsigned: "Download unsigned draft",
-  production: "Production drafts request Kubernetes log and DingTalk permissions. Review the source before signing. Export the signed package for no-delivery preflight and scheduling in the target Moon’s local Studio.",
+  productionExport: "Download SoyaPack",
+  production: "Production drafts request Kubernetes log and DingTalk permissions. Review the source, then download the SoyaPack for preflight and scheduling in the target Moon’s local Studio.",
   actual: "Trial output", source: "Go source", manifest: "Manifest", waiting: "Working…", passed: "Fixture passed",
   failed: "Fixture did not match", offline: "Permissions: offline execution. Delivery: none.",
   confirm: "Publish this reviewed source package to the selected Moon?", confirmRollback: "Restore the previous verified release?",
@@ -19,14 +19,14 @@ const copy = locale === "en" ? {
 } : locale === "zh-hant" ? {
   title: "原始碼 Agent", draftSettings: "草稿設定", reviewDraft: "審閱草稿", resetDraft: "要捨棄目前的草稿並建立新草稿嗎？", guide: "描述資料來源、執行時間和預期產出。", moon: "目標 Moon", agent: "Agent 識別碼", version: "版本", description: "用途",
   instruction: "這個 Agent 需要做什麼？", at: "每日執行時間（選填）", zone: "時區",
-  generate: "產生原始碼", archive: "匯入已簽名 .spk", signer: "受信任的 Ed25519 私鑰（本機 PEM 檔案）",
+  generate: "產生原始碼", archive: "匯入原始碼 .spk", signer: "受信任的 Ed25519 私鑰（本機 PEM 檔案）",
   downloadDraft: "匯出候選", downloadRelease: "匯出已發佈原始碼", trial: "離線試跑",
   publish: "確認並發佈", rollback: "回復上一版", sample: "樣例輸入", expected: "預期輸出",
   profile: "執行環境", offlineProfile: "離線", productionProfile: "生產報告",
   conversation: "草稿對話", send: "傳送需求", followUp: "繼續對話",
   you: "你", drafted: "Studio 已產生原始碼草稿。", revised: "Studio 已依照回饋修訂草稿。",
-  unsigned: "下載未簽名草稿",
-  production: "生產草稿要求 Kubernetes 日誌與釘釘權限。簽名前請審閱原始碼。匯出已簽名套件，在目標 Moon 的本機 Studio 進行無投遞預檢並設定排程。",
+  productionExport: "下載 SoyaPack",
+  production: "生產草稿要求 Kubernetes 日誌與釘釘權限。審閱原始碼後下載套件，在目標 Moon 的本機 Studio 進行無投遞預檢並設定排程。",
   actual: "試跑輸出", source: "Go 原始碼", manifest: "套件資訊", waiting: "處理中…", passed: "樣例通過",
   failed: "輸出與預期不符", offline: "權限：離線執行。投遞：無。",
   confirm: "將此已審閱的套件發佈到選定的 Moon？", confirmRollback: "恢復上一個已驗證的版本？",
@@ -35,14 +35,14 @@ const copy = locale === "en" ? {
 } : {
   title: "源码 Agent", draftSettings: "草稿设置", reviewDraft: "审阅草稿", resetDraft: "要放弃当前草稿并创建新草稿吗？", guide: "描述数据来源、运行时间和预期产出。", moon: "目标 Moon", agent: "Agent 标识", version: "版本", description: "用途",
   instruction: "这个 Agent 要做什么？", at: "每日运行时间（选填）", zone: "时区",
-  generate: "生成源码", archive: "导入已签名 .spk", signer: "可信 Ed25519 私钥（本地 PEM 文件）",
+  generate: "生成源码", archive: "导入源码 .spk", signer: "可信 Ed25519 私钥（本地 PEM 文件）",
   downloadDraft: "导出候选", downloadRelease: "导出已发布源码", trial: "离线试跑",
   publish: "确认并发布", rollback: "回滚上一版", sample: "样例输入", expected: "预期输出",
   profile: "运行环境", offlineProfile: "离线", productionProfile: "生产报告",
   conversation: "草稿对话", send: "发送需求", followUp: "继续对话",
   you: "你", drafted: "Studio 已生成源码草稿。", revised: "Studio 已根据反馈修订草稿。",
-  unsigned: "下载未签名草稿",
-  production: "生产草稿要求 Kubernetes 日志和钉钉权限。签名前请审阅源码。导出已签名套件，在目标 Moon 的本机 Studio 做无投递预检并配置调度。",
+  productionExport: "下载 SoyaPack",
+  production: "生产草稿要求 Kubernetes 日志和钉钉权限。审阅源码后下载套件，在目标 Moon 的本机 Studio 做无投递预检并配置调度。",
   actual: "试跑输出", source: "Go 源码", manifest: "包清单", waiting: "处理中…", passed: "样例通过",
   failed: "输出与预期不符", offline: "权限：离线执行。投递：无。",
   confirm: "将此已审核的源码包发布到所选 Moon？", confirmRollback: "恢复上一个已验证版本？",
@@ -86,7 +86,7 @@ const copy = locale === "en" ? {
         </div>
         <div class="grid gap-3 md:grid-cols-2">
           <label class="grid min-w-0 gap-1 text-sm">{copy.archive}<input id="studio-source-archive" type="file" accept=".spk,application/gzip" class="w-full text-sm" /></label>
-          <label class="grid min-w-0 gap-1 text-sm">{copy.signer}<input id="studio-source-signer" type="file" accept=".pem" class="w-full text-sm" /></label>
+          <label id="studio-source-signing" class="grid min-w-0 gap-1 text-sm">{copy.signer}<input id="studio-source-signer" type="file" accept=".pem" class="w-full text-sm" /></label>
         </div>
         <div id="studio-source-files" class="grid gap-3" hidden>
           <label class="grid gap-1 text-sm">{copy.manifest}<textarea id="studio-source-manifest" class:list={[field, "font-mono"]} rows="6"></textarea></label>
@@ -99,8 +99,8 @@ const copy = locale === "en" ? {
         </div>
         <div class="flex flex-wrap gap-2">
           <button class={button} type="submit" value="trial" id="studio-source-trial">{copy.trial}</button>
-          <button class={button} type="submit" value="export">{copy.downloadDraft}</button>
-          <button class={button} type="submit" value="unsigned" id="studio-source-unsigned" hidden>{copy.unsigned}</button>
+          <button class={button} type="submit" value="export" id="studio-source-export">{copy.downloadDraft}</button>
+          <button class={button} type="submit" value="production-export" id="studio-source-production-export" hidden>{copy.productionExport}</button>
           <button class={button} type="submit" value="download" id="studio-source-download">{copy.downloadRelease}</button>
           <button class={button} type="submit" id="studio-source-publish" value="publish" hidden>{copy.publish}</button>
           <button class={button} type="submit" id="studio-source-rollback" value="rollback" hidden>{copy.rollback}</button>
