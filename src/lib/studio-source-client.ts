@@ -13,6 +13,7 @@ type MoonChoice = {id: string; label: string; online: boolean};
 const utf8 = new TextEncoder();
 const decoder = new TextDecoder("utf-8", {fatal: true});
 const maxArchive = 320 << 10;
+const productionProfile = "trusted-moon-v1";
 
 function encodeBase64(bytes: Uint8Array) {
   let binary = "";
@@ -30,10 +31,11 @@ async function unpack(bytes: Uint8Array<ArrayBuffer>) {
   const archived = await readStudioArchive(bytes, 4 << 20);
   const files = Object.fromEntries([...archived].map(([path, content]) => [path, decoder.decode(content)]));
   const manifest = parse(files["soyapack.yaml"] ?? "", {maxAliasCount: 0});
-  if (manifest?.kind !== "Agent" || manifest?.source?.profile !== "offline-v1" || typeof manifest.name !== "string") {
-    throw new Error("Choose an offline source SoyaPack.");
+  const profile = manifest?.source?.profile;
+  if (manifest?.kind !== "Agent" || (profile !== "offline-v1" && profile !== productionProfile) || typeof manifest.name !== "string") {
+    throw new Error("Choose a source SoyaPack.");
   }
-  return {name: manifest.name as string, files};
+  return {name: manifest.name as string, profile, files};
 }
 
 async function sign(files: SourceFiles, keyFile: File): Promise<Uint8Array<ArrayBuffer>> {
@@ -54,12 +56,12 @@ async function sign(files: SourceFiles, keyFile: File): Promise<Uint8Array<Array
   return archive;
 }
 
-function downloadPack(name: string, archive: Uint8Array<ArrayBuffer>) {
+function downloadPack(name: string, archive: Uint8Array<ArrayBuffer>, suffix = ".spk") {
   const link = document.createElement("a");
   const blob = new Blob([archive], {type: "application/gzip"});
   const url = URL.createObjectURL(blob);
   link.href = url;
-  link.download = name + ".spk";
+  link.download = name + suffix;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -69,6 +71,7 @@ export function bindStudioSource(request: SourceRequest) {
   const form = element<HTMLFormElement>("studio-source-form");
   const controls = element<HTMLFieldSetElement>("studio-source-controls");
   const target = element<HTMLSelectElement>("studio-source-moon");
+  const profile = element<HTMLSelectElement>("studio-source-profile");
   const agent = element<HTMLInputElement>("studio-source-agent");
   const archive = element<HTMLInputElement>("studio-source-archive");
   const signer = element<HTMLInputElement>("studio-source-signer");
@@ -97,10 +100,20 @@ export function bindStudioSource(request: SourceRequest) {
     publish.hidden = true;
   }
 
+  function renderProfile() {
+    const production = profile.value === productionProfile;
+    for (const id of ["schedule", "fixture", "trial", "download"]) element("studio-source-" + id).hidden = production;
+    element("studio-source-unsigned").hidden = !production;
+    element("studio-source-permissions").textContent = production ? copy.production : copy.offline;
+    rollback.hidden = production || !owner;
+  }
+
   function setFiles(name: string, content: SourceFiles) {
     files = content;
     agent.value = name;
     manifest.value = files["soyapack.yaml"] ?? "";
+    profile.value = parse(manifest.value, {maxAliasCount: 0})?.source?.profile ?? "offline-v1";
+    renderProfile();
     go.value = files["main.go"] ?? "";
     element("studio-source-files").hidden = false;
     resetReview();
@@ -117,13 +130,20 @@ export function bindStudioSource(request: SourceRequest) {
     parent.appendChild(output);
   }
 
+  function candidateFiles() {
+    if (!files || parse(manifest.value, {maxAliasCount: 0})?.source?.profile !== profile.value) {
+      throw new Error(copy.missing);
+    }
+    const candidate: SourceFiles = {...files, "soyapack.yaml": manifest.value};
+    if (files["main.go"] || go.value) candidate["main.go"] = go.value;
+    return candidate;
+  }
+
   async function packageCandidate() {
     if (imported) return imported;
     const key = signer.files?.[0];
-    if (!files || !key) throw new Error(copy.missing);
-    const candidate: SourceFiles = {...files, "soyapack.yaml": manifest.value};
-    if (files["main.go"] || go.value) candidate["main.go"] = go.value;
-    const signed = await sign(candidate, key);
+    if (!key) throw new Error(copy.missing);
+    const signed = await sign(candidateFiles(), key);
     signer.value = "";
     imported = signed;
     return signed;
@@ -163,7 +183,8 @@ export function bindStudioSource(request: SourceRequest) {
         if (file.size > maxArchive) throw new Error(copy.missing);
         const bytes = new Uint8Array(await file.arrayBuffer());
         const result = await unpack(bytes);
-        imported = bytes;
+        if (result.profile === productionProfile && !owner) throw new Error(copy.unavailable);
+        imported = result.profile === productionProfile && !result.files["source.sig"] ? null : bytes;
         setFiles(result.name, result.files);
         status.textContent = "";
       } catch (error) {
@@ -179,12 +200,23 @@ export function bindStudioSource(request: SourceRequest) {
     if (event.target === manifest || event.target === go) imported = null;
     if (event.target !== archive) resetReview();
   });
+  profile.addEventListener("change", () => {
+    files = null;
+    imported = null;
+    element("studio-source-files").hidden = true;
+    renderProfile();
+  });
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const mode = (event.submitter as HTMLButtonElement | null)?.value ?? "generate";
     if (mode === "publish" && (!reviewed?.passed || !window.confirm(copy.confirm))) return;
     const data = Object.fromEntries(new FormData(form));
+    if (profile.value === productionProfile) {
+      if (!owner || !["generate", "export", "unsigned"].includes(mode)) return;
+      data.at = "";
+      data.zone = "";
+    }
     const targetBody = {id: target.value, agent: agent.value.trim()};
     controls.disabled = true;
     status.textContent = copy.waiting;
@@ -196,6 +228,11 @@ export function bindStudioSource(request: SourceRequest) {
           setFiles(name, files);
         } else if (mode === "export") {
           downloadPack(targetBody.agent, await packageCandidate());
+        } else if (mode === "unsigned" && profile.value === productionProfile) {
+          const candidate = candidateFiles();
+          delete candidate["source.sig"];
+          const bytes = new Uint8Array(await new Response(exportStudioArchive(candidate)).arrayBuffer());
+          downloadPack(targetBody.agent, bytes, "-draft.spk");
         } else if (mode === "download") {
           const {pack} = await api<{pack: string}>(targetBody, {mode});
           downloadPack(targetBody.agent, decodeBase64(pack));
@@ -227,7 +264,8 @@ export function bindStudioSource(request: SourceRequest) {
 
   function targets(nodes: MoonChoice[], isOwner: boolean) {
     owner = isOwner;
-    rollback.hidden = !owner;
+    profile.options[1].disabled = !owner;
+    renderProfile();
     const selected = target.value;
     const online = nodes.filter((node) => node.online);
     target.replaceChildren(new Option(copy.choose, ""), ...online.map((node) => new Option(node.label, node.id)));

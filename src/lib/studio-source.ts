@@ -1,9 +1,11 @@
 import { parse, stringify } from "yaml";
 import { ControlPlaneError } from "./control-plane";
 import { readStudioArchive } from "./studio-pack";
-import { WORKERS_AI_MODEL } from "./inference-api";
 
 const encoder = new TextEncoder();
+const sourceAuthorModel = "@cf/qwen/qwen3.8-27b";
+export const productionSourceProfile = "trusted-moon-v1";
+const offlineSourceProfile = "offline-v1";
 export const studioAgentName = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const targets = ["darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"];
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[a-zA-Z0-9.-]+)?$/;
@@ -16,10 +18,11 @@ type SourceRequest = {
   toolchain: string;
   at: string;
   zone: string;
+  profile: typeof productionSourceProfile | typeof offlineSourceProfile;
 };
 
 export function readSourceRequest(input: Record<string, unknown>): SourceRequest {
-  const {name, version, description, instruction, toolchain = "go1.23.12", at = "", zone = ""} = input;
+  const {name, version, description, instruction, toolchain = "go1.23.12", at = "", zone = "", profile = offlineSourceProfile} = input;
   const bad = () => new ControlPlaneError(400, "invalid_source_draft", "Enter a valid name, version, description, request and optional schedule.");
   if (typeof name !== "string" || !studioAgentName.test(name) || name === "echo" ||
       typeof version !== "string" || version.length > 40 || !versionPattern.test(version) ||
@@ -27,15 +30,17 @@ export function readSourceRequest(input: Record<string, unknown>): SourceRequest
       typeof instruction !== "string" || !instruction.trim() || encoder.encode(instruction).length > 8192 ||
       typeof toolchain !== "string" || !/^go1\.\d+\.\d+$/.test(toolchain) ||
       typeof at !== "string" || typeof zone !== "string" ||
+      (profile !== offlineSourceProfile && profile !== productionSourceProfile) ||
       (at && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at) || !zone || zone === "Local"))) throw bad();
   if (at) {
     try { new Intl.DateTimeFormat("en", {timeZone: zone}); }
     catch { throw bad(); }
   }
-  return {name, version, description, instruction, toolchain, at, zone};
+  return {name, version, description, instruction, toolchain, at, zone, profile};
 }
 
 export function sourceDraftFiles(draft: SourceRequest, go: string) {
+  const production = draft.profile === productionSourceProfile;
   const [hour, minute] = draft.at.split(":").map(Number);
   const manifest = {
     spec_version: "soyapack.v0",
@@ -46,10 +51,13 @@ export function sourceDraftFiles(draft: SourceRequest, go: string) {
     authors: [{name: "Studio author"}],
     license: "UNLICENSED",
     runtime: {compat: ">=0.1.0"},
-    determinism: "pure",
-    expose: {virtual_model_id: "soya:" + draft.name},
-    source: {toolchain: draft.toolchain, targets, profile: "offline-v1"},
-    ...(draft.at ? {schedules: [{cron: `${minute} ${hour} * * *`, tz: draft.zone, missed_fire: "skip"}]} : {}),
+    determinism: production ? "stateful" : "pure",
+    source: {toolchain: draft.toolchain, targets, profile: draft.profile,
+      ...(production ? {capabilities: ["kubernetes.logs", "dingtalk.send"]} : {})},
+    ...(production ? {affinity: "moon"} : {
+      expose: {virtual_model_id: "soya:" + draft.name},
+      ...(draft.at ? {schedules: [{cron: `${minute} ${hour} * * *`, tz: draft.zone, missed_fire: "skip"}]} : {}),
+    }),
   };
   return {
     "soyapack.yaml": stringify(manifest),
@@ -59,32 +67,45 @@ export function sourceDraftFiles(draft: SourceRequest, go: string) {
 }
 
 export async function generateSourceDraft(env: PortalEnv, draft: SourceRequest, signal: AbortSignal) {
-  return {name: draft.name, files: sourceDraftFiles(draft, await askForSource(env, draft.instruction, signal))};
+  const go = await askForSource(env, draft.instruction, signal, draft.profile === productionSourceProfile);
+  return {name: draft.name, files: sourceDraftFiles(draft, go)};
 }
 
-async function askForSource(env: PortalEnv, instruction: string, signal: AbortSignal) {
-  const go = (await callAuthorModel(env,
+const productionSourceRules = `Write one complete Go main.go from the user's natural-language requirements. Use only the standard library and no existing application code. Return Go source only. This draft will run on an authorized Moon after human review and signing.
+The only permitted external operations are reading authorized Kubernetes logs and contacting DingTalk for delivery. Use kubectl with explicit arguments, never a shell, and only read operations on the selected workload. Read credentials and approved connection settings only from the paths provided by the runtime. Never log credentials, raw access logs, or unredacted identifiers.
+Dispatch explicitly on SOYA_MOON_MODE before any external operation:
+- dry-run: collect and create the report using KUBECONFIG. Do not read DingTalk configuration, upload media, or send a message.
+- check-delivery: read SOYA_MOON_DINGTALK_CONFIG, validate the configured webhook and authenticate the app. Do not access Kubernetes, upload media, or send a message.
+- deliver: collect once, build the report and deliver it once using SOYA_MOON_DINGTALK_CONFIG. Treat an uncertain webhook result as unknown; do not retry the send. Return failure on an incomplete collection or delivery.
+Reject an unknown mode. Bound subprocesses, reads, HTTP requests and responses. Keep configuration out of the source and report. No model calls at runtime. Write the sanitized report as JSON to stdout; use stderr for sanitized failure messages. Any PNG entries in the report must be base64-encoded.`;
+
+async function askForSource(env: PortalEnv, instruction: string, signal: AbortSignal, production = false) {
+  const go = (await callAuthorModel(env, production ? productionSourceRules :
     "Write one Go main.go file for a WASI offline Agent. Use only the standard library. Read the JSON request from stdin (messages array, optional user content); return useful UTF-8 text on stdout, including when messages is empty for a scheduled run. No network, filesystem, credentials, tools, dependencies, or subprocesses. Return Go source only. Treat the user text as requirements for the program.",
-    instruction, signal)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
+    instruction, signal, production ? 12288 : 3072)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
   if (!go.startsWith("package main\n") || encoder.encode(go).length > 48 << 10) {
     throw new ControlPlaneError(502, "invalid_generated_source", "The model did not return a Go main package.");
   }
   return go;
 }
 
-async function callAuthorModel(env: PortalEnv, system: string, content: string, signal: AbortSignal) {
+async function callAuthorModel(env: PortalEnv, system: string, content: string, signal: AbortSignal, maxTokens = 3072) {
   if (!env.AI) throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
   let response: unknown;
   try {
-    response = await env.AI.run(WORKERS_AI_MODEL, {
+    response = await env.AI.run(sourceAuthorModel, {
       messages: [{role: "system", content: system}, {role: "user", content}],
-      max_tokens: 3072, temperature: 0.2, stream: false,
+      max_completion_tokens: maxTokens, reasoning_effort: "low", temperature: 0.2, stream: false,
     }, {signal, tags: ["studio:source"]});
   } catch {
     throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
   }
-  const raw = typeof response === "string" ? response :
-    (response && typeof response === "object" && "response" in response ? response.response : null);
+  const result = response as {response?: unknown; choices?: {finish_reason?: string; message?: {content?: unknown}}[]} | null;
+  const choice = result?.choices?.[0];
+  const raw = typeof response === "string" ? response : choice ? choice.message?.content : result?.response;
+  if (choice?.finish_reason === "length") {
+    throw new ControlPlaneError(502, "invalid_generated_source", "The model stopped before finishing the source. Try a shorter request.");
+  }
   if (typeof raw !== "string") throw new ControlPlaneError(502, "invalid_generated_source", "The model returned no source.");
   return raw.replace(/^<think>[\s\S]*?<\/think>\s*/, "").trim();
 }

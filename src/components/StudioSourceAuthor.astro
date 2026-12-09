@@ -6,6 +6,9 @@ const copy = locale === "en" ? {
   generate: "Generate source", archive: "Import signed .spk", signer: "Trusted Ed25519 key (local PEM file)",
   downloadDraft: "Export candidate", downloadRelease: "Export published source", trial: "Run offline trial",
   publish: "Approve and publish", rollback: "Roll back", sample: "Fixture input", expected: "Expected output",
+  profile: "Runtime", offlineProfile: "Offline", productionProfile: "Production report",
+  unsigned: "Download unsigned draft",
+  production: "Production drafts request Kubernetes log and DingTalk permissions. Review the source before signing. Export the signed package for no-delivery preflight and scheduling in the target Moon’s local Studio.",
   actual: "Trial output", source: "Go source", manifest: "Manifest", waiting: "Working…", passed: "Fixture passed",
   failed: "Fixture did not match", offline: "Permissions: offline execution. Delivery: none.",
   confirm: "Publish this reviewed source package to the selected Moon?", confirmRollback: "Restore the previous verified release?",
@@ -17,6 +20,9 @@ const copy = locale === "en" ? {
   generate: "產生原始碼", archive: "匯入已簽名 .spk", signer: "受信任的 Ed25519 私鑰（本機 PEM 檔案）",
   downloadDraft: "匯出候選", downloadRelease: "匯出已發佈原始碼", trial: "離線試跑",
   publish: "確認並發佈", rollback: "回復上一版", sample: "樣例輸入", expected: "預期輸出",
+  profile: "執行環境", offlineProfile: "離線", productionProfile: "生產報告",
+  unsigned: "下載未簽名草稿",
+  production: "生產草稿要求 Kubernetes 日誌與釘釘權限。簽名前請審閱原始碼。匯出已簽名套件，在目標 Moon 的本機 Studio 進行無投遞預檢並設定排程。",
   actual: "試跑輸出", source: "Go 原始碼", manifest: "套件資訊", waiting: "處理中…", passed: "樣例通過",
   failed: "輸出與預期不符", offline: "權限：離線執行。投遞：無。",
   confirm: "將此已審閱的套件發佈到選定的 Moon？", confirmRollback: "恢復上一個已驗證的版本？",
@@ -28,6 +34,9 @@ const copy = locale === "en" ? {
   generate: "生成源码", archive: "导入已签名 .spk", signer: "可信 Ed25519 私钥（本地 PEM 文件）",
   downloadDraft: "导出候选", downloadRelease: "导出已发布源码", trial: "离线试跑",
   publish: "确认并发布", rollback: "回滚上一版", sample: "样例输入", expected: "预期输出",
+  profile: "运行环境", offlineProfile: "离线", productionProfile: "生产报告",
+  unsigned: "下载未签名草稿",
+  production: "生产草稿要求 Kubernetes 日志和钉钉权限。签名前请审阅源码。导出已签名套件，在目标 Moon 的本机 Studio 做无投递预检并配置调度。",
   actual: "试跑输出", source: "Go 源码", manifest: "包清单", waiting: "处理中…", passed: "样例通过",
   failed: "输出与预期不符", offline: "权限：离线执行。投递：无。",
   confirm: "将此已审核的源码包发布到所选 Moon？", confirmRollback: "恢复上一个已验证版本？",
@@ -45,8 +54,14 @@ const copy = locale === "en" ? {
         <label class="grid gap-1 text-sm">{copy.version}<input class={field} name="version" value="0.1.0" maxlength="40" /></label>
       </div>
       <label class="grid gap-1 text-sm">{copy.description}<input class={field} name="description" maxlength="500" /></label>
+      <label class="grid gap-1 text-sm">{copy.profile}
+        <select class={field} name="profile" id="studio-source-profile">
+          <option value="offline-v1">{copy.offlineProfile}</option>
+          <option value="trusted-moon-v1" disabled>{copy.productionProfile}</option>
+        </select>
+      </label>
       <label class="grid gap-1 text-sm">{copy.instruction}<textarea class={field} name="instruction" rows="3" maxlength="8192"></textarea></label>
-      <div class="grid gap-3 md:grid-cols-2">
+      <div class="grid gap-3 md:grid-cols-2" id="studio-source-schedule">
         <label class="grid gap-1 text-sm">{copy.at}<input class={field} type="time" name="at" /></label>
         <label class="grid gap-1 text-sm">{copy.zone}<input class={field} name="zone" value="UTC" /></label>
       </div>
@@ -59,15 +74,16 @@ const copy = locale === "en" ? {
         <label class="grid gap-1 text-sm">{copy.manifest}<textarea id="studio-source-manifest" class:list={[field, "font-mono"]} rows="6"></textarea></label>
         <label class="grid gap-1 text-sm">{copy.source}<textarea id="studio-source-go" class:list={[field, "font-mono"]} rows="10"></textarea></label>
       </div>
-      <p class="text-sm">{copy.offline}</p>
-      <div class="grid gap-3 md:grid-cols-2">
+      <p class="text-sm" id="studio-source-permissions">{copy.offline}</p>
+      <div class="grid gap-3 md:grid-cols-2" id="studio-source-fixture">
         <label class="grid gap-1 text-sm">{copy.sample}<textarea class={field} name="sample" rows="3" maxlength="8192"></textarea></label>
         <label class="grid gap-1 text-sm">{copy.expected}<textarea class={field} name="expected" rows="3" maxlength="8192"></textarea></label>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class={button} type="submit" value="trial">{copy.trial}</button>
+        <button class={button} type="submit" value="trial" id="studio-source-trial">{copy.trial}</button>
         <button class={button} type="submit" value="export">{copy.downloadDraft}</button>
-        <button class={button} type="submit" value="download">{copy.downloadRelease}</button>
+        <button class={button} type="submit" value="unsigned" id="studio-source-unsigned" hidden>{copy.unsigned}</button>
+        <button class={button} type="submit" value="download" id="studio-source-download">{copy.downloadRelease}</button>
         <button class={button} type="submit" id="studio-source-publish" value="publish" hidden>{copy.publish}</button>
         <button class={button} type="submit" id="studio-source-rollback" value="rollback" hidden>{copy.rollback}</button>
       </div>

@@ -1,6 +1,32 @@
 import { expect, it, vi } from "vitest";
+import { parse } from "yaml";
 import { exportStudioArchive } from "../src/lib/studio-pack";
-import { reviseNativeDraft, reviseSourceDraft } from "../src/lib/studio-source";
+import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft } from "../src/lib/studio-source";
+
+it("authors a trusted production draft from the request and leaves scheduling to the Moon", async () => {
+  const go = 'package main\nfunc main() { println("fixture") }';
+  const run = vi.fn().mockResolvedValue({choices: [{finish_reason: "stop", message: {content: go}}]});
+  const env = {AI: {run} as unknown as Ai} as PortalEnv;
+  const input = {name: "nightly", version: "0.1.0", description: "Production report", instruction: "Count requests.",
+    profile: "trusted-moon-v1", at: "07:00", zone: "Asia/Shanghai"};
+  const draft = await generateSourceDraft(env, readSourceRequest(input), new AbortController().signal);
+  const manifest = parse(draft.files["soyapack.yaml"]);
+  expect(manifest).toMatchObject({
+    affinity: "moon", determinism: "stateful",
+    source: {profile: "trusted-moon-v1", capabilities: ["kubernetes.logs", "dingtalk.send"]},
+  });
+  expect(manifest).not.toHaveProperty("schedules");
+  expect(manifest).not.toHaveProperty("expose");
+  expect(draft.files["main.go"]).toBe(go + "\n");
+  expect(draft.files).not.toHaveProperty("source.sig");
+  expect(run.mock.calls[0][1].messages[1].content).toBe(input.instruction);
+  for (const mode of ["dry-run", "check-delivery", "deliver"]) {
+    expect(run.mock.calls[0][1].messages[0].content).toContain(mode);
+  }
+  expect(() => readSourceRequest({...input, profile: "arbitrary-native"})).toThrow();
+  run.mockResolvedValueOnce({choices: [{finish_reason: "length", message: {content: go}}]});
+  await expect(generateSourceDraft(env, readSourceRequest(input), new AbortController().signal)).rejects.toThrow(/before finishing/);
+});
 
 it("uses only parsed run codes and binds a proposed revision to the active signed source", async () => {
   const run = vi.fn().mockResolvedValue({response: "package main\nfunc main() { println(2) }"});

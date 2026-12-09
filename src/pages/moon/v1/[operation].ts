@@ -6,7 +6,7 @@ import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
 import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioModelRequest, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
-import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft, studioAgentName } from "../../../lib/studio-source";
+import { generateSourceDraft, productionSourceProfile, readSourceRequest, reviseNativeDraft, reviseSourceDraft, studioAgentName } from "../../../lib/studio-source";
 import { findStudioChatMoon, studioChatModelAllowed, studioChatMoonOnline, studioChatPayload } from "../../../lib/studio-chat";
 import { recordPreview } from "../../../lib/studio-preview";
 
@@ -194,6 +194,9 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const moonFilter = projectMoonFilter(project, moonOwner);
     if (op === "source-generate") {
       const draft = readSourceRequest(await readJSON(request, 64 << 10));
+      if (draft.profile === productionSourceProfile && (!locals.user || project.role !== "owner")) {
+        return fail(403, "A project owner must author the production Agent in Studio.");
+      }
       if (!await reserveStudioModelRequest(db, project.workspaceId, now)) return fail(429, "Workspace daily authoring quota reached.");
       return json(await generateSourceDraft(env, draft, request.signal));
     }
