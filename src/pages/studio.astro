@@ -90,6 +90,11 @@ const chatCopy = locale === "en"
     : { heading: "Agent 对话", message: "消息", ask: "发送", status: "最近运行", report: "最新报告",
         run: "立即运行", confirmRun: "立即启动此 Agent 的定时任务？任务可能按现有配置投递。",
         newSession: "开始新对话", revise: "提出源码修订", revisionReason: "修订原因", request: "新需求", failure: "重复失败", keyRevision: "允许密钥提出修订", nativeSource: "原生 Agent 源码", nativeLabel: "提供给模型的已脱敏 Go 源码", candidate: "候选 Go 文件", candidateTests: "候选测试", localReview: "请先在无生产凭据的环境审核并运行样例测试，再在本机部署。", createKey: "创建此 Agent 的 API 密钥", waiting: "等待 Moon 响应…", interrupted: "对话流提前结束。" };
+const productionCopy = locale === "en"
+  ? {heading: "Production source Agent", target: "Confirm the target Moon. Open this link in a browser on that machine to bind local credentials, verify the signed package, and install a paused schedule.", open: "Open the target Moon’s local Studio"}
+  : locale === "zh-hant"
+    ? {heading: "生產原始碼 Agent", target: "確認目標 Moon。在該裝置的瀏覽器開啟連結，綁定本機憑證、驗證已簽名套件並安裝暫停的排程。", open: "開啟目標 Moon 的本機 Studio"}
+    : {heading: "生产源码 Agent", target: "确认目标 Moon。在该设备的浏览器打开链接，绑定本机凭据、验证签名包并安装暂停的调度。", open: "打开目标 Moon 的本机 Studio"};
 const links = [
   { id: "overview", label: studioOverviewCopy[locale].title },
   { id: "agents", label: text.agents },
@@ -212,6 +217,14 @@ const examples = studioExamples[locale];
             <pre id="moon-answer" aria-label={text.preview} class="whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4 text-sm" hidden></pre>
           </form>
           <StudioSourceAuthor locale={locale} field={field} button={button} panelCard={panelCard} />
+          <details id="studio-production" class:list={[panelCard, "mt-5"]} hidden>
+            <summary class="cursor-pointer text-lg font-semibold">{productionCopy.heading}</summary>
+            <div class="mt-4 grid gap-3">
+              <p class="text-sm">{productionCopy.target}</p>
+              <label class="grid gap-1 text-sm">{text.select}<select id="studio-production-moon" class={field}></select></label>
+              <a id="studio-production-open" class="justify-self-start underline" target="_blank" rel="noopener noreferrer" hidden>{productionCopy.open}</a>
+            </div>
+          </details>
           <form id="studio-agent-chat" class:list={[panelCard, "mt-5 grid gap-4"]} data-copy={JSON.stringify(chatCopy)}>
             <h3 class="text-lg font-semibold">{chatCopy.heading}</h3>
             <fieldset id="studio-chat-controls" class="grid gap-4">

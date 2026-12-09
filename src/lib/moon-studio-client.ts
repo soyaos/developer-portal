@@ -49,6 +49,7 @@ let working = false;
 const projectId = new URLSearchParams(location.search).get("project");
 const projectQuery = projectId ? "?project=" + encodeURIComponent(projectId) : "";
 let workspaceOwner = false;
+let productionProject: string | undefined;
 let refreshInProgress = false;
 let editorBaseline = readDraft();
 
@@ -211,6 +212,7 @@ async function refreshProjects() {
   selector.disabled = false;
   selector.onchange = () => switchProject(selector.value);
   workspaceOwner = project?.role === "owner";
+  productionProject = workspaceOwner ? project?.id : undefined;
   element("studio-chat-key-revision").hidden = !workspaceOwner;
   for (const button of chat.querySelectorAll<HTMLButtonElement>('button[value="run"],button[value="key"]')) {
     button.hidden = !workspaceOwner;
@@ -321,6 +323,27 @@ function renderNodes() {
   const selectedChatMoon = chatTarget.value;
   chatTarget.replaceChildren(...Array.from(target.options, (option) => option.cloneNode(true) as HTMLOptionElement));
   const online = nodes.filter((node) => node.online);
+  const production = element<HTMLSelectElement>("studio-production-moon");
+  const productionMoon = production.value;
+  production.replaceChildren(...Array.from(target.options, (option) => option.cloneNode(true) as HTMLOptionElement));
+  production.value = online.some(({id}) => id === productionMoon) ? productionMoon : online.length === 1 ? online[0].id : "";
+  element("studio-production").hidden = !productionProject;
+  const updateProduction = () => {
+    const link = element<HTMLAnchorElement>("studio-production-open");
+    if (!productionProject || !production.value) {
+      link.hidden = true;
+      link.removeAttribute("href");
+      return;
+    }
+    const local = new URL("http://localhost:7474/");
+    local.searchParams.set("project", productionProject);
+    local.searchParams.set("moon", production.value);
+    local.hash = "production-source";
+    link.href = local.href;
+    link.hidden = false;
+  };
+  production.onchange = updateProduction;
+  updateProduction();
   chatTarget.value = online.some(({id}) => id === selectedChatMoon) ? selectedChatMoon : online.length === 1 ? online[0].id : "";
   if (selectedChatMoon && selectedChatMoon !== chatTarget.value) resetChat();
   target.value = online.some((node) => node.id === selected) ? selected : online.length === 1 ? online[0].id : "";
