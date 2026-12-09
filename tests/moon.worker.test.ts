@@ -414,3 +414,35 @@ it("keeps source authoring scoped to the selected project and requires browser a
   await post("result", {id: approval.id, status: 200, body: {digest: release.digest}}, user, token);
   expect((await publish).status).toBe(200);
 });
+
+it("permits only explicitly scoped Chat keys to request a revision for their Agent", async () => {
+  const user = createSession({id: 91404, login: "revision-owner", name: null, avatarUrl: null}, Date.now());
+  const {projects: [project]} = await (await post("projects", {}, user)).json<{projects: {id: string}[]}>();
+  const {code, id} = await (await post("create", {label: "Revision Moon"}, user)).json<{code: string; id: string}>();
+  const {token} = await (await post("pair", {code}, user)).json<{token: string}>();
+  const agent = "revision-daily";
+  const mint = async (allowRevision: boolean) => (await post("agent-chat-key", {id, agent, allowRevision}, user))
+    .json<{key: string}>();
+  const {key: ordinary} = await mint(false);
+  const {key: revisionKey} = await mint(true);
+  const input = {id, agent, mode: "revise", message: "Handle the changed schema.", reason: "failure"};
+  const external = (key: string, body: object) => {
+    const url = new URL("/moon/v1/source-operation?project=" + project.id, origin);
+    return handleMoonOperation({url, params: {operation: "source-operation"}, locals: {user: null},
+      request: new Request(url, {method: "POST", headers: {Authorization: "Bearer " + key}, body: JSON.stringify(body)})});
+  };
+  expect((await external(ordinary, input)).status).toBe(403);
+  expect((await external(revisionKey, {...input, agent: "another-agent"})).status).toBe(404);
+  expect((await external(revisionKey, {...input, mode: "rollback", confirmed: true})).status).toBe(404);
+  expect((await post("source-operation", {...input, mode: "rollback", confirmed: false}, user)).status).toBe(403);
+  const response = external(revisionKey, input);
+  const url = new URL("/moon/v1/pull", origin);
+  const poll = await handleMoonOperation({url, params: {operation: "pull"}, locals: {user: null},
+    request: new Request(url, {method: "POST", headers: {
+      Authorization: "Bearer " + token, "X-Soya-Moon-Studio-Source": "v1",
+    }})});
+  const command = await poll.json<{id: string}>();
+  expect(command).toMatchObject({action: "studio-source", body: {mode: "revision-context", agent, reason: "failure"}});
+  await post("result", {id: command.id, status: 409, body: {error: "The latest failures have not repeated."}}, user, token);
+  expect((await response).status).toBe(409);
+});

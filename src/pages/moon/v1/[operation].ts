@@ -6,7 +6,7 @@ import { runtimeEnv } from "../../../lib/runtime-env";
 import { exportStudioPack, importStudioPack, readStudioDraft, type StudioDraft } from "../../../lib/studio-pack";
 import { moonHeartbeatTimeout, readStudioOverview, recordMoonInventory } from "../../../lib/studio-overview";
 import { ensurePersonalProject, findStudioProject, listStudioProjects, projectMoonFilter, reserveStudioModelRequest, studioProjectOwner, studioWorkspaceMoonOwner } from "../../../lib/studio-projects";
-import { generateSourceDraft, readSourceRequest, studioAgentName } from "../../../lib/studio-source";
+import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft, studioAgentName } from "../../../lib/studio-source";
 import { recordPreview } from "../../../lib/studio-preview";
 
 const actions: readonly MoonAction[] = ["list", "save", "preview", "publish"];
@@ -144,6 +144,7 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     const pepper = API_KEY_PEPPER?.trim() ?? "";
     let subject: string;
     let chatKeyId: string | null = null;
+    let revisionKeyId: string | null = null;
     if (locals.user) {
       if (request.headers.get("Origin") !== url.origin) return fail(403, "Cross-origin request blocked.");
       subject = "github:" + locals.user.githubId;
@@ -159,10 +160,12 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       }
       const key = await verifyApiKey(db, raw, pepper, now);
       const identity = key?.tenantId.match(/^tenant_github_(\d+)$/)?.[1];
-      if (!identity || !key?.scopes.includes(op === "agent-chat" ? "studio:agent-chat" : "studio:draft")) {
+      const scopedRevision = op === "source-operation" && key?.scopes.includes("studio:source-revise");
+      if (!identity || !key || (!scopedRevision && !key.scopes.includes(op === "agent-chat" ? "studio:agent-chat" : "studio:draft"))) {
         return fail(403, "A key with the requested Studio scope is required.");
       }
       if (op === "agent-chat") chatKeyId = key.keyId;
+      if (scopedRevision && !key.scopes.includes("studio:draft")) revisionKeyId = key.keyId;
       subject = "github:" + identity;
     }
     const projectId = url.searchParams.get("project");
@@ -194,21 +197,24 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
       return json(await generateSourceDraft(env, draft, request.signal));
     }
     if (op === "source-operation") {
-      const {id, agent, mode, pack, sample, expected, digest, base, confirmed} = await readJSON(request, 460 << 10);
+      const {id, agent, mode, pack, sample, expected, digest, base, confirmed, reason, message, nativeSource} = await readJSON(request, 460 << 10);
       if (typeof id !== "string" || !validID.test(id) || typeof agent !== "string" || !studioAgentName.test(agent)) {
         return fail(400, "Invalid Moon or Agent ID.");
       }
-      if (mode !== "trial" && mode !== "publish" && mode !== "download" && mode !== "status" && mode !== "validate" && mode !== "review") {
+      if (mode !== "trial" && mode !== "publish" && mode !== "download" && mode !== "status" && mode !== "validate" && mode !== "review" && mode !== "revise" && mode !== "rollback") {
         return fail(400, "Invalid source operation.");
       }
-      if (mode === "publish" && (!locals.user || project.role !== "owner" || confirmed !== true)) {
+      if (revisionKeyId && (mode !== "revise" || !await db.prepare(`SELECT 1 FROM studio_agent_chat_keys
+        WHERE key_id=? AND project_id=? AND node_id=? AND agent=?`)
+        .bind(revisionKeyId, project.id, id, agent).first())) return fail(404, "Agent not found.");
+      if ((mode === "publish" || mode === "rollback") && (!locals.user || project.role !== "owner" || confirmed !== true)) {
         return fail(403, "Review and confirm the release as a project owner in Studio.");
       }
       if (((mode === "trial" || mode === "validate") && (typeof pack !== "string" || pack.length > 436_908)) ||
           (mode === "trial" && (!validSample(sample) || !validSample(expected)))) {
         return fail(400, "Select a signed source pack and supply a fixture.");
       }
-      if (mode === "publish" && (typeof digest !== "string" || !validToken.test(digest) ||
+      if ((mode === "publish" || mode === "rollback") && (typeof digest !== "string" || !validToken.test(digest) ||
           typeof base !== "string" || (base !== "" && !validToken.test(base)))) {
         return fail(400, "A reviewed source package digest is required.");
       }
@@ -219,12 +225,47 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
         .bind(id, ...moonFilter.args).first<{token_hash: string | null; last_seen_at: number | null}>();
       if (!node) return fail(404, "Moon not found.");
       if (!node.token_hash || (node.last_seen_at ?? 0) <= now - moonHeartbeatTimeout) return fail(503, "Moon is offline.");
+      const stub = relay.getByName(id);
+      const moonProject = project.legacyOwner ? undefined : project.id;
+      if (mode === "revise") {
+        if ((reason !== "request" && reason !== "failure") || !validSample(message) || !message.trim()) {
+          return fail(400, "Select a reason and describe the requested change.");
+        }
+        if (moonProject && !await db.prepare(`SELECT 1 FROM studio_project_moons
+          WHERE project_id=? AND node_id=? AND use_model=1`).bind(moonProject, id).first()) {
+          return fail(403, "This project cannot use a model to revise this Agent.");
+        }
+        const context = await stub.dispatch("studio-source", JSON.stringify({
+          project: project.id, agent, mode: "revision-context", reason,
+        }), moonProject);
+        if (context.status !== 200) return json(JSON.parse(context.body), {status: context.status});
+        const revision = JSON.parse(context.body) as {kind: string; digest: string; diagnostics: unknown};
+        if (revision.kind === "native") {
+          if (typeof nativeSource !== "string" || !nativeSource.trim() || encoder.encode(nativeSource).length > 16 << 10) {
+            return fail(400, "Provide one sanitized Go source file under 16 KiB for local review.");
+          }
+          if (!await reserveStudioModelRequest(db, project.workspaceId, now, "chat")) {
+            return fail(429, "Workspace daily Chat quota reached.");
+          }
+          return json(await reviseNativeDraft(env, agent, nativeSource, message, revision.diagnostics, request.signal));
+        }
+        if (revision.kind !== "source" || !validToken.test(revision.digest)) return fail(502, "Moon source revision context is invalid.");
+        const archive = await stub.dispatch("studio-source", JSON.stringify({
+          project: project.id, agent, mode: "download", digest: revision.digest,
+        }), moonProject);
+        if (archive.status !== 200) return json(JSON.parse(archive.body), {status: archive.status});
+        const {pack} = JSON.parse(archive.body) as {pack: string};
+        if (!await reserveStudioModelRequest(db, project.workspaceId, now, "chat")) {
+          return fail(429, "Workspace daily Chat quota reached.");
+        }
+        return json(await reviseSourceDraft(env, agent, pack, revision.digest, message, revision.diagnostics, request.signal));
+      }
       const body = JSON.stringify({project: project.id, agent, mode, pack, sample, expected, digest, base});
-      const result = await relay.getByName(id).dispatch("studio-source", body, project.legacyOwner ? undefined : project.id);
+      const result = await stub.dispatch("studio-source", body, moonProject);
       return json(JSON.parse(result.body), {status: result.status});
     }
     if (op === "agent-chat" || op === "agent-chat-key") {
-      const {id, agent, mode = "ask", message = "", session = null, history = []} = await readJSON(request, 64 << 10);
+      const {id, agent, mode = "ask", message = "", session = null, history = [], allowRevision = false} = await readJSON(request, 64 << 10);
       if (typeof id !== "string" || !validID.test(id) || typeof agent !== "string" ||
           !studioAgentName.test(agent)) return fail(400, "Invalid Moon or Agent ID.");
       if (chatKeyId && !await db.prepare(`SELECT 1 FROM studio_agent_chat_keys
@@ -235,9 +276,11 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
         .first<{token_hash: string | null; last_seen_at: number | null}>();
       if (!node) return fail(404, "Moon not found.");
       if (op === "agent-chat-key") {
+        if (typeof allowRevision !== "boolean") return fail(400, "Invalid Agent Chat key scope.");
         if (!locals.user || project.role !== "owner") return fail(403, "Project owner required.");
         const tenant = await ensureTenant(db, locals.user);
-        const key = await createApiKey(db, tenant.id, "Agent Chat: " + agent, pepper, now, ["studio:agent-chat"]);
+        const key = await createApiKey(db, tenant.id, "Agent Chat: " + agent, pepper, now,
+          allowRevision ? ["studio:agent-chat", "studio:source-revise"] : ["studio:agent-chat"]);
         await db.prepare("INSERT INTO studio_agent_chat_keys VALUES (?,?,?,?)")
           .bind(key.id, project.id, id, agent).run();
         return json({key: key.rawKey, project: project.id, node: id, agent}, {status: 201});

@@ -82,14 +82,14 @@ const projectCopy = locale === "en"
 const chatCopy = locale === "en"
   ? { heading: "Agent Chat", message: "Message", ask: "Send", status: "Recent runs", report: "Latest report",
       run: "Run now", confirmRun: "Start this Agent’s scheduled job now? Its configured delivery may run.",
-      newSession: "New conversation", createKey: "Create API key for this Agent", waiting: "Waiting for Moon…", interrupted: "The Chat stream ended early." }
+      newSession: "New conversation", revise: "Propose source revision", revisionReason: "Revision reason", request: "New request", failure: "Repeated failure", keyRevision: "Allow key to propose revisions", nativeSource: "Native Agent source", nativeLabel: "Sanitized Go source to send to the model", candidate: "Candidate Go file", candidateTests: "Candidate tests", localReview: "Review and run the fixture tests in an environment without production credentials before deploying locally.", createKey: "Create API key for this Agent", waiting: "Waiting for Moon…", interrupted: "The Chat stream ended early." }
   : locale === "zh-hant"
     ? { heading: "Agent 對話", message: "訊息", ask: "傳送", status: "近期執行", report: "最新報告",
         run: "立即執行", confirmRun: "立即啟動此 Agent 的排程工作？可能會按設定投遞。",
-        newSession: "開始新對話", createKey: "建立此 Agent 的 API 金鑰", waiting: "等待 Moon 回應…", interrupted: "對話串流提前結束。" }
+        newSession: "開始新對話", revise: "提出原始碼修訂", revisionReason: "修訂原因", request: "新需求", failure: "重複失敗", keyRevision: "允許金鑰提出修訂", nativeSource: "原生 Agent 原始碼", nativeLabel: "提供模型的已脫敏 Go 原始碼", candidate: "候選 Go 檔案", candidateTests: "候選測試", localReview: "請先在無生產憑證的環境審閱並執行樣例測試，再於本機部署。", createKey: "建立此 Agent 的 API 金鑰", waiting: "等待 Moon 回應…", interrupted: "對話串流提前結束。" }
     : { heading: "Agent 对话", message: "消息", ask: "发送", status: "最近运行", report: "最新报告",
         run: "立即运行", confirmRun: "立即启动此 Agent 的定时任务？任务可能按现有配置投递。",
-        newSession: "开始新对话", createKey: "创建此 Agent 的 API 密钥", waiting: "等待 Moon 响应…", interrupted: "对话流提前结束。" };
+        newSession: "开始新对话", revise: "提出源码修订", revisionReason: "修订原因", request: "新需求", failure: "重复失败", keyRevision: "允许密钥提出修订", nativeSource: "原生 Agent 源码", nativeLabel: "提供给模型的已脱敏 Go 源码", candidate: "候选 Go 文件", candidateTests: "候选测试", localReview: "请先在无生产凭据的环境审核并运行样例测试，再在本机部署。", createKey: "创建此 Agent 的 API 密钥", waiting: "等待 Moon 响应…", interrupted: "对话流提前结束。" };
 const links = [
   { id: "overview", label: studioOverviewCopy[locale].title },
   { id: "agents", label: text.agents },
@@ -220,7 +220,20 @@ const examples = studioExamples[locale];
                 <label class="grid gap-1 text-sm">{text.slug}<input name="agent" class={field} required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]{0,46}[a-z0-9])?" /></label>
               </div>
               <label class="grid gap-1 text-sm">{chatCopy.message}<textarea name="message" class={field} rows="3" maxlength="8192"></textarea></label>
+              <label class="grid gap-1 text-sm">{chatCopy.revisionReason}
+                <select name="reason" class={field}>
+                  <option value="request">{chatCopy.request}</option>
+                  <option value="failure">{chatCopy.failure}</option>
+                </select>
+              </label>
+              <details class="text-sm">
+                <summary class="cursor-pointer">{chatCopy.nativeSource}</summary>
+                <label class="mt-2 grid gap-1">{chatCopy.nativeLabel}
+                  <textarea name="nativeSource" class:list={[field, "font-mono"]} rows="5" maxlength="16384"></textarea>
+                </label>
+              </details>
               <div class="flex flex-wrap gap-2">
+                <button type="submit" name="mode" value="revise" class={button}>{chatCopy.revise}</button>
                 <button type="submit" name="mode" value="ask" class={primary}>{chatCopy.ask}</button>
                 <button type="submit" name="mode" value="status" class={button}>{chatCopy.status}</button>
                 <button type="submit" name="mode" value="report" class={button}>{chatCopy.report}</button>
@@ -228,6 +241,9 @@ const examples = studioExamples[locale];
                 <button type="button" id="studio-chat-reset" class={button}>{chatCopy.newSession}</button>
                 <button type="submit" name="mode" value="key" class={button} hidden>{chatCopy.createKey}</button>
               </div>
+              <label id="studio-chat-key-revision" class="text-sm" hidden>
+                <input type="checkbox" name="allowRevision" /> {chatCopy.keyRevision}
+              </label>
             </fieldset>
             <p id="studio-chat-status" role="status" class="text-sm"></p>
             <div id="studio-chat-output" class="grid gap-3 break-words text-sm"></div>

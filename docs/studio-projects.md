@@ -98,3 +98,31 @@ and `soya studio source-operation --project ID request.json` to validate,
 try, review or export an archive. Source trials take a Moon `id`, `agent`,
 `mode: "trial"`, Base64 `pack`, `sample` and `expected`. The owner opens
 the browser review link to approve a package tried by a CLI client.
+
+## Revise or roll back an Agent
+
+In Agent Chat, select the Moon and Agent, choose **Repeated failure** or
+**New request**, describe the change, and select **Propose source revision**.
+A failure revision requires two consecutive matching failures. Moon still
+uses its normal retry policy for transient failures. Chat sends the model
+bounded run codes instead of raw logs, report contents or host paths.
+
+For a source Agent, review the proposed files, sign the exact candidate,
+and compare the offline fixture output before approving in Studio. The signed
+manifest binds the revision to the release it was generated from. Moon
+continues to use the active release while a candidate is generated, signed
+or tested. **Roll back** restores the immediately preceding verified
+source release after project-owner approval.
+
+For a locally installed native Agent, supply one sanitized Go file in the
+Agent Chat form. Chat returns the proposed Go file and fixture tests for
+local review. Run those tests with synthetic inputs in an environment
+without production credentials before an authorized operator deploys the
+native program locally. Studio's publish and rollback operations apply
+to signed source Agents.
+
+When creating a Chat API key, a project owner can explicitly enable revision
+proposals for that key. The bound key can call `source-operation` with
+`mode: "revise"`, `id`, `agent`, `reason` and `message`. Native proposals
+also take `nativeSource`. Approving a release or rollback requires a current
+project-owner browser session.

@@ -77,6 +77,7 @@ export function bindStudioSource(request: SourceRequest) {
   const status = element("studio-source-status");
   const reviewPanel = element("studio-source-review");
   const publish = element<HTMLButtonElement>("studio-source-publish");
+  const rollback = element<HTMLButtonElement>("studio-source-rollback");
   const copy = JSON.parse(form.dataset.copy ?? "{}") as Record<string, string>;
   let files: SourceFiles | null = null;
   let imported: Uint8Array<ArrayBuffer> | null = null;
@@ -207,6 +208,13 @@ export function bindStudioSource(request: SourceRequest) {
           const release = await api<Released>(targetBody, {mode, digest: reviewed.digest, base: reviewed.base, confirmed: true});
           status.textContent = copy.published + " · " + release.digest;
           resetReview();
+        } else if (mode === "rollback") {
+          const current = await api<Released>(targetBody, {mode: "status"});
+          if (!current.previous) throw new Error(copy.noRollback);
+          if (!window.confirm(copy.confirmRollback + "\n" + current.previous)) return;
+          const release = await api<Released>(targetBody, {mode, digest: current.previous, base: current.digest, confirmed: true});
+          resetReview();
+          status.textContent = copy.rolledBack + " · " + release.digest;
         }
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : copy.unavailable;
@@ -217,8 +225,9 @@ export function bindStudioSource(request: SourceRequest) {
     })();
   });
 
-  return (nodes: MoonChoice[], isOwner: boolean) => {
+  function targets(nodes: MoonChoice[], isOwner: boolean) {
     owner = isOwner;
+    rollback.hidden = !owner;
     const selected = target.value;
     const online = nodes.filter((node) => node.online);
     target.replaceChildren(new Option(copy.choose, ""), ...online.map((node) => new Option(node.label, node.id)));
@@ -246,5 +255,17 @@ export function bindStudioSource(request: SourceRequest) {
         controls.disabled = false;
       }
     })();
-  };
+  }
+
+  function revision(moon: string, draft: {name: string; files: SourceFiles; diagnostics: unknown; base: string}) {
+    imported = null;
+    const section = element<HTMLDetailsElement>("studio-source");
+    section.open = true;
+    target.value = moon;
+    setFiles(draft.name, draft.files);
+    appendText(copy.diagnostics, JSON.stringify(draft.diagnostics, null, 2));
+    section.scrollIntoView({block: "start"});
+  }
+
+  return {targets, revision};
 }

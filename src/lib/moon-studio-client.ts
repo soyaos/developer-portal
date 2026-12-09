@@ -64,7 +64,7 @@ async function request(operation: string, body: unknown): Promise<Response> {
   return response;
 }
 
-const refreshSourceTargets = bindStudioSource(request);
+const sourceAuthor = bindStudioSource(request);
 
 async function api<T = unknown>(operation: string, body: unknown = {}): Promise<T> {
   const response = await request(operation, body);
@@ -245,6 +245,7 @@ async function refreshProjects() {
   selector.disabled = false;
   selector.onchange = () => switchProject(selector.value);
   workspaceOwner = project?.role === "owner";
+  element("studio-chat-key-revision").hidden = !workspaceOwner;
   for (const button of chat.querySelectorAll<HTMLButtonElement>('button[value="run"],button[value="key"]')) {
     button.hidden = !workspaceOwner;
   }
@@ -344,7 +345,7 @@ function onlineActions() {
 }
 
 function renderNodes() {
-  refreshSourceTargets(nodes, workspaceOwner);
+  sourceAuthor.targets(nodes, workspaceOwner);
   const selected = target.value;
   target.replaceChildren(new Option(copy.select, ""), ...nodes.map((node) => {
     const option = new Option(node.label, node.id);
@@ -532,17 +533,57 @@ element("studio-chat-reset").addEventListener("click", resetChat);
 chat.addEventListener("submit", (event) => {
   event.preventDefault();
   const mode = (event.submitter as HTMLButtonElement | null)?.value || "ask";
-  if (mode === "ask" && !chatMessage.value.trim()) {
+  if ((mode === "ask" || mode === "revise") && !chatMessage.value.trim()) {
     chatMessage.focus();
     return;
   }
   if (mode === "run" && !window.confirm(chatCopy.confirmRun)) return;
-  const data = {id: chatTarget.value, agent: chatAgent.value, mode, message: chatMessage.value};
+  const fields = new FormData(chat);
+  const data = {id: chatTarget.value, agent: chatAgent.value, mode, message: chatMessage.value,
+    reason: fields.get("reason"), allowRevision: fields.has("allowRevision")};
   const controls = element<HTMLFieldSetElement>("studio-chat-controls");
   controls.disabled = true;
   chatStatus.textContent = chatCopy.waiting;
   void (async () => {
     try {
+      if (mode === "revise") {
+        type Revision = {kind: "source"; name: string; files: Record<string, string>; diagnostics: unknown; base: string} |
+          {kind: "native"; name: string; source: string; test: string; diagnostics: unknown};
+        const revision = await api<Revision>("source-operation", {...data, nativeSource: fields.get("nativeSource")});
+        if (revision.kind === "source") {
+          sourceAuthor.revision(data.id, revision);
+        } else {
+          for (const [title, name, content] of [
+            [chatCopy.candidate, revision.name + "-candidate.go", revision.source],
+            [chatCopy.candidateTests, revision.name + "-candidate_test.go", revision.test],
+          ]) {
+            const details = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = title;
+            const code = document.createElement("pre");
+            code.className = "whitespace-pre-wrap break-words rounded-lg bg-soya-accent/10 p-4";
+            code.textContent = content;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "underline";
+            button.textContent = name;
+            button.onclick = () => {
+              const url = URL.createObjectURL(new Blob([content], {type: "text/plain"}));
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = name;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+            details.appendChild(summary);
+            details.appendChild(code);
+            details.appendChild(button);
+            chatOutput.appendChild(details);
+          }
+          chatStatus.textContent = chatCopy.localReview;
+        }
+        return;
+      }
       if (mode === "key") {
         const {key} = await api<{key: string}>("agent-chat-key", data);
         chatKey.textContent = key;

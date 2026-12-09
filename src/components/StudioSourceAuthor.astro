@@ -9,7 +9,7 @@ const copy = locale === "en" ? {
   actual: "Trial output", source: "Go source", manifest: "Manifest", waiting: "Working…", passed: "Fixture passed",
   failed: "Fixture did not match", offline: "Permissions: offline execution. Delivery: none.",
   confirm: "Publish this reviewed source package to the selected Moon?", confirmRollback: "Restore the previous verified release?",
-  previous: "Published", candidate: "Candidate", changes: "Source changes", missing: "Select a Moon and a signed package, or generate and sign a candidate.",
+  rolledBack: "Previous release restored", noRollback: "There is no verified previous release.", diagnostics: "Run diagnostics", previous: "Published", candidate: "Candidate", changes: "Source changes", missing: "Select a Moon and a signed package, or generate and sign a candidate.",
   initial: "First release", published: "Source published", unavailable: "Source operation failed.", choose: "Select Moon",
 } : locale === "zh-hant" ? {
   title: "原始碼 Agent", moon: "目標 Moon", agent: "Agent 識別碼", version: "版本", description: "用途",
@@ -20,7 +20,7 @@ const copy = locale === "en" ? {
   actual: "試跑輸出", source: "Go 原始碼", manifest: "套件資訊", waiting: "處理中…", passed: "樣例通過",
   failed: "輸出與預期不符", offline: "權限：離線執行。投遞：無。",
   confirm: "將此已審閱的套件發佈到選定的 Moon？", confirmRollback: "恢復上一個已驗證的版本？",
-  previous: "已發佈", candidate: "候選", changes: "原始碼差異", missing: "請選擇 Moon 及已簽名套件，或先產生並簽名。",
+  rolledBack: "已恢復上一版", noRollback: "沒有已驗證的上一版。", diagnostics: "執行診斷", previous: "已發佈", candidate: "候選", changes: "原始碼差異", missing: "請選擇 Moon 及已簽名套件，或先產生並簽名。",
   initial: "首次發佈", published: "原始碼已發佈", unavailable: "原始碼操作失敗。", choose: "選擇 Moon",
 } : {
   title: "源码 Agent", moon: "目标 Moon", agent: "Agent 标识", version: "版本", description: "用途",
@@ -31,7 +31,7 @@ const copy = locale === "en" ? {
   actual: "试跑输出", source: "Go 源码", manifest: "包清单", waiting: "处理中…", passed: "样例通过",
   failed: "输出与预期不符", offline: "权限：离线执行。投递：无。",
   confirm: "将此已审核的源码包发布到所选 Moon？", confirmRollback: "恢复上一个已验证版本？",
-  previous: "已发布", candidate: "候选", changes: "源码差异", missing: "请选择 Moon 和已签名的包，或先生成并签名。",
+  rolledBack: "已恢复上一版", noRollback: "没有已验证的上一版。", diagnostics: "运行诊断", previous: "已发布", candidate: "候选", changes: "源码差异", missing: "请选择 Moon 和已签名的包，或先生成并签名。",
   initial: "首次发布", published: "源码已发布", unavailable: "源码操作失败。", choose: "选择 Moon",
 };
 ---
@@ -69,6 +69,7 @@ const copy = locale === "en" ? {
         <button class={button} type="submit" value="export">{copy.downloadDraft}</button>
         <button class={button} type="submit" value="download">{copy.downloadRelease}</button>
         <button class={button} type="submit" id="studio-source-publish" value="publish" hidden>{copy.publish}</button>
+        <button class={button} type="submit" id="studio-source-rollback" value="rollback" hidden>{copy.rollback}</button>
       </div>
     </fieldset>
     <p role="status" id="studio-source-status" class="text-sm"></p>
