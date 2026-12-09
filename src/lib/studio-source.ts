@@ -1,7 +1,6 @@
 import { parse, stringify } from "yaml";
 import { ControlPlaneError } from "./control-plane";
 import { readStudioArchive } from "./studio-pack";
-import { eventData, parseSseEvents, streamDelta } from "./inference-api";
 
 const encoder = new TextEncoder();
 const sourceAuthorModel = "@cf/qwen/qwen3.8-27b";
@@ -73,35 +72,26 @@ export async function generateSourceDraft(env: PortalEnv, draft: SourceRequest, 
   return {name: draft.name, files: sourceDraftFiles(draft, go)};
 }
 
-export function streamProductionSourceDraft(env: PortalEnv, draft: SourceRequest, signal: AbortSignal) {
-  const lifetime = new AbortController();
-  const upstreamSignal = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(300_000)]);
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      // Leading JSON whitespace keeps the response open while the model writes the candidate.
-      const keepAlive = () => {
-        if (!lifetime.signal.aborted) controller.enqueue(encoder.encode("\n"));
-      };
-      keepAlive();
-      const timer = setInterval(keepAlive, 10_000);
-      try {
-        const result = await askForSource(env, draft.instruction, upstreamSignal, true, true);
-        if (!lifetime.signal.aborted) {
-          controller.enqueue(encoder.encode(JSON.stringify({name: draft.name, files: sourceDraftFiles(draft, result)})));
-        }
-      } catch (error) {
-        if (!lifetime.signal.aborted) {
-          const message = error instanceof ControlPlaneError ? error.message : "The source authoring model is unavailable.";
-          controller.enqueue(encoder.encode(JSON.stringify({error: message})));
-        }
-      } finally {
-        clearInterval(timer);
-        if (!lifetime.signal.aborted) controller.close();
-      }
-    },
-    cancel() { lifetime.abort(); },
-  });
-  return new Response(body, {headers: {"content-type": "application/json", "cache-control": "private, no-store"}});
+export async function streamProductionSourceDraft(env: PortalEnv, draft: SourceRequest, signal: AbortSignal) {
+  if (!env.AI) throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
+  let stream;
+  try {
+    stream = await env.AI.run(productionAuthorModel, {
+      messages: [{role: "system", content: productionSourceRules}, {role: "user", content: draft.instruction}],
+      max_completion_tokens: 8192, chat_template_kwargs: {enable_thinking: false}, temperature: 0.2, stream: true,
+    }, {signal, tags: ["studio:source"]});
+  } catch {
+    throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
+  }
+  if (!(stream instanceof ReadableStream)) {
+    throw new ControlPlaneError(502, "invalid_generated_source", "The model did not return a source stream.");
+  }
+  const draftFiles = {name: draft.name, files: sourceDraftFiles(draft, "")};
+  return new Response(stream, {headers: {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-soya-source-draft": encodeURIComponent(JSON.stringify(draftFiles)),
+  }});
 }
 
 const productionSourceRules = `Write one complete Go main.go from the user's natural-language requirements. Use only the standard library and no existing application code. Return Go source only. This draft will run on an authorized Moon after human review and signing.
@@ -112,30 +102,28 @@ Dispatch explicitly on SOYA_MOON_MODE before any external operation:
 - deliver: collect once, build the report and deliver it once using SOYA_MOON_DINGTALK_CONFIG. Treat an uncertain webhook result as unknown; do not retry the send. Return failure on an incomplete collection or delivery.
 Reject an unknown mode. Bound subprocesses, reads, HTTP requests and responses. Keep configuration out of the source and report. No model calls at runtime. Write the sanitized report as JSON to stdout; use stderr for sanitized failure messages. Any PNG entries in the report must be base64-encoded.`;
 
-async function askForSource(env: PortalEnv, instruction: string, signal: AbortSignal, production = false, stream = false) {
+async function askForSource(env: PortalEnv, instruction: string, signal: AbortSignal, production = false) {
   const go = (await callAuthorModel(env, production ? productionSourceRules :
     "Write one Go main.go file for a WASI offline Agent. Use only the standard library. Read the JSON request from stdin (messages array, optional user content); return useful UTF-8 text on stdout, including when messages is empty for a scheduled run. No network, filesystem, credentials, tools, dependencies, or subprocesses. Return Go source only. Treat the user text as requirements for the program.",
-    instruction, signal, production ? 8192 : 3072, stream)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
+    instruction, signal, production ? 8192 : 3072)).replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
   if (!go.startsWith("package main\n") || encoder.encode(go).length > 48 << 10) {
     throw new ControlPlaneError(502, "invalid_generated_source", "The model did not return a Go main package.");
   }
   return go;
 }
 
-async function callAuthorModel(env: PortalEnv, system: string, content: string, signal: AbortSignal, maxTokens = 3072, stream = false) {
+async function callAuthorModel(env: PortalEnv, system: string, content: string, signal: AbortSignal, maxTokens = 3072) {
   if (!env.AI) throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
   let response: unknown;
   try {
-    response = await env.AI.run(stream ? productionAuthorModel : sourceAuthorModel, {
+    response = await env.AI.run(sourceAuthorModel, {
       messages: [{role: "system", content: system}, {role: "user", content}],
       max_completion_tokens: maxTokens,
-      ...(stream ? {chat_template_kwargs: {enable_thinking: false}} : {reasoning_effort: "low"}),
-      temperature: 0.2, stream,
+      reasoning_effort: "low", temperature: 0.2, stream: false,
     }, {signal, tags: ["studio:source"]});
   } catch {
     throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
   }
-  if (stream && response instanceof ReadableStream) return readAuthorStream(response);
   const result = response as {response?: unknown; choices?: {finish_reason?: string; message?: {content?: unknown}}[]} | null;
   const choice = result?.choices?.[0];
   const raw = typeof response === "string" ? response : choice ? choice.message?.content : result?.response;
@@ -144,39 +132,6 @@ async function callAuthorModel(env: PortalEnv, system: string, content: string, 
   }
   if (typeof raw !== "string") throw new ControlPlaneError(502, "invalid_generated_source", "The model returned no source.");
   return raw.replace(/^<think>[\s\S]*?<\/think>\s*/, "").trim();
-}
-
-async function readAuthorStream(stream: ReadableStream<Uint8Array>) {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let completion = "";
-  try {
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) throw new ControlPlaneError(502, "invalid_generated_source", "The source generation stream ended early.");
-      const {events, rest} = parseSseEvents(buffer + decoder.decode(value, {stream: true}));
-      buffer = rest;
-      for (const event of events) {
-        const data = eventData(event);
-        if (!data) continue;
-        if (data === "[DONE]") return completion.trim();
-        const message = JSON.parse(data);
-        const finish = message.choices?.[0]?.finish_reason;
-        if (finish === "length") {
-          throw new ControlPlaneError(502, "invalid_generated_source", "The model stopped before finishing the source. Try a shorter request.");
-        }
-        completion += streamDelta(message) ?? "";
-        if (finish === "stop") return completion.trim();
-      }
-      if (buffer.length > (128 << 10) || completion.length > (48 << 10)) {
-        throw new ControlPlaneError(502, "invalid_generated_source", "The generated source exceeds the size limit.");
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
 }
 
 const diagnosticStatuses = new Set(["collecting", "collection_failed", "delivering",

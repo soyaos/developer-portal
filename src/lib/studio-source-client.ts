@@ -27,6 +27,53 @@ function decodeBase64(text: string) {
   return Uint8Array.from(atob(text), (value) => value.charCodeAt(0));
 }
 
+export async function readProductionSourceDraft(response: Response) {
+  const metadata = response.headers.get("x-soya-source-draft");
+  if (!metadata || !response.body) throw new Error("Studio did not receive a source stream.");
+  const draft = JSON.parse(decodeURIComponent(metadata)) as {name: string; files: SourceFiles};
+  const reader = response.body.getReader();
+  const streamDecoder = new TextDecoder();
+  let partial = "";
+  let source = "";
+  let complete = false;
+  try {
+    while (!complete) {
+      const {done, value} = await reader.read();
+      if (done) throw new Error("The Studio source stream ended before the draft was complete.");
+      const lines = (partial + streamDecoder.decode(value, {stream: true})).split("\n");
+      partial = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data) continue;
+        if (data === "[DONE]") {
+          complete = true;
+          break;
+        }
+        const frame = JSON.parse(data);
+        const choice = frame.choices?.[0];
+        const delta = choice?.delta?.content ?? frame.response;
+        if (typeof delta === "string") source += delta;
+        if (choice?.finish_reason === "length") throw new Error("The model stopped before finishing the source.");
+        if (choice?.finish_reason === "stop") {
+          complete = true;
+          break;
+        }
+      }
+      if (partial.length > 128 << 10 || source.length > 48 << 10) throw new Error("The generated source exceeds the size limit.");
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  source = source.trim().replace(/^```(?:go)?\s*([\s\S]*)\s*```$/, "$1").trim() + "\n";
+  if (!source.startsWith("package main\n") || utf8.encode(source).length > 48 << 10) {
+    throw new Error("The model did not return a complete Go main package.");
+  }
+  draft.files["main.go"] = source;
+  return draft;
+}
+
 async function unpack(bytes: Uint8Array<ArrayBuffer>) {
   const archived = await readStudioArchive(bytes, 4 << 20);
   const files = Object.fromEntries([...archived].map(([path, content]) => [path, decoder.decode(content)]));
@@ -224,9 +271,9 @@ export function bindStudioSource(request: SourceRequest) {
       try {
         if (mode === "generate") {
           const response = await request("source-generate", data);
-          const result = await response.json<{name: string; files: SourceFiles} | {error: string}>()
-            .catch(() => {throw new Error(copy.unavailable);});
-          if ("error" in result) throw new Error(result.error);
+          const result = response.headers.has("x-soya-source-draft")
+            ? await readProductionSourceDraft(response)
+            : await response.json<{name: string; files: SourceFiles}>();
           imported = null;
           setFiles(result.name, result.files);
         } else if (mode === "export") {

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { exportStudioArchive } from "../src/lib/studio-pack";
+import { readProductionSourceDraft } from "../src/lib/studio-source-client";
 import { generateSourceDraft, readSourceRequest, reviseNativeDraft, reviseSourceDraft, streamProductionSourceDraft } from "../src/lib/studio-source";
 
 it("authors a trusted production draft from the request and leaves scheduling to the Moon", async () => {
@@ -33,8 +34,11 @@ it("authors a trusted production draft from the request and leaves scheduling to
       controller.close();
     },
   }));
-  const streamed = streamProductionSourceDraft(env, readSourceRequest(input), new AbortController().signal);
-  await expect(streamed.json()).resolves.toEqual(draft);
+  const streamed = await streamProductionSourceDraft(env, readSourceRequest(input), new AbortController().signal);
+  const headers = streamed.headers;
+  await expect(readProductionSourceDraft(streamed)).resolves.toEqual(draft);
+  await expect(readProductionSourceDraft(new Response(output.split("data: [DONE]")[0], {headers})))
+    .rejects.toThrow(/ended before/);
   expect(run.mock.lastCall?.[1].stream).toBe(true);
   expect(run.mock.lastCall?.[1].chat_template_kwargs).toEqual({enable_thinking: false});
 });
