@@ -58,11 +58,11 @@ export class MoonRelay extends DurableObject<PortalEnv> {
     return this.dispatchStream({id: crypto.randomUUID(), action: "preview", body, stream: true, project}, run);
   }
 
-  dispatchAgentChat(body: string, project?: string): Response {
-    return this.dispatchStream({id: crypto.randomUUID(), action: "agent-chat", body, stream: true, project, capability: "agent-chat"});
+  dispatchAgentChat(body: string, project?: string, timeoutMs = 55_000): Response {
+    return this.dispatchStream({id: crypto.randomUUID(), action: "agent-chat", body, stream: true, project, capability: "agent-chat"}, undefined, timeoutMs);
   }
 
-  private dispatchStream(command: MoonCommand, run?: PreviewRun): Response {
+  private dispatchStream(command: MoonCommand, run?: PreviewRun, timeoutMs = 55_000): Response {
     if (this.pending) return new Response(busy.body, {status: busy.status, headers: {"content-type": "application/json"}});
     const db = this.env.DB;
     if (!db) return new Response('{"error":"Moon storage is unavailable."}', {status: 503, headers: {"content-type": "application/json"}});
@@ -92,7 +92,7 @@ export class MoonRelay extends DurableObject<PortalEnv> {
           } finally {
             if (!canceled) controller.close();
           }
-        }, 55_000, (text) => {
+        }, timeoutMs, (text) => {
           const size = encoder.encode(text).length;
           if (bytes + size > 128 << 10) {
             void relay.complete(command.id, {status: 413, body: '{"error":"Moon preview output is too large."}'});

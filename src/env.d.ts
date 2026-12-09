@@ -5,6 +5,7 @@ type PortalEnv = {
   AI?: Ai;
   MOON_RELAY?: DurableObjectNamespace<import("./lib/moon-relay").MoonRelay>;
   API_KEY_PEPPER?: string;
+  STUDIO_CHAT_BINDINGS?: string;
   GITHUB_OAUTH_CLIENT_ID?: string;
   GITHUB_OAUTH_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;
