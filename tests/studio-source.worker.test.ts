@@ -36,6 +36,7 @@ it("authors a trusted production draft from the request and leaves scheduling to
   const streamed = streamProductionSourceDraft(env, readSourceRequest(input), new AbortController().signal);
   await expect(streamed.json()).resolves.toEqual(draft);
   expect(run.mock.lastCall?.[1].stream).toBe(true);
+  expect(run.mock.lastCall?.[1].chat_template_kwargs).toEqual({enable_thinking: false});
 });
 
 it("uses only parsed run codes and binds a proposed revision to the active signed source", async () => {

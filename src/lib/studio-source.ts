@@ -128,7 +128,9 @@ async function callAuthorModel(env: PortalEnv, system: string, content: string, 
   try {
     response = await env.AI.run(stream ? productionAuthorModel : sourceAuthorModel, {
       messages: [{role: "system", content: system}, {role: "user", content}],
-      max_completion_tokens: maxTokens, ...(!stream && {reasoning_effort: "low"}), temperature: 0.2, stream,
+      max_completion_tokens: maxTokens,
+      ...(stream ? {chat_template_kwargs: {enable_thinking: false}} : {reasoning_effort: "low"}),
+      temperature: 0.2, stream,
     }, {signal, tags: ["studio:source"]});
   } catch {
     throw new ControlPlaneError(503, "model_unavailable", "The source authoring model is unavailable.");
