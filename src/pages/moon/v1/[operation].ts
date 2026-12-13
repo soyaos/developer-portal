@@ -15,6 +15,8 @@ const validID = /^[a-f0-9-]{36}$/;
 const validCode = /^[a-f0-9]{32}$/;
 const validToken = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
+// During an outage, paired nodes repeatedly hit the same pull failure.
+let nextPullErrorLogAt = 0;
 const validName = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value.trim().length <= 80;
 const validSample = (value: unknown): value is string => typeof value === "string" && encoder.encode(value).length <= 8192;
 
@@ -580,7 +582,11 @@ export async function handleMoonOperation({ request, locals, params, url }: Moon
     if (error instanceof MoonRequestError || error instanceof ControlPlaneError) {
       return json({error: error.message}, {status: error.status});
     }
-    console.error("Moon request failed", error instanceof Error ? error.name : "Unknown");
+    const now = Date.now();
+    if (params.operation !== "pull" || now >= nextPullErrorLogAt) {
+      if (params.operation === "pull") nextPullErrorLogAt = now + 60_000;
+      console.error("Moon request failed", error instanceof Error ? error.name : "Unknown");
+    }
     return json({error: "Moon service temporarily unavailable."}, {status: 503});
   }
 }

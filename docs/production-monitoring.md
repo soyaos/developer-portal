@@ -10,8 +10,8 @@ AI 用量都能被定位和处置。
 |---|---|---|---|
 | Portal、API、Cloud 别名、状态页和生产 E2E 路由门禁 | GitHub Actions `Monitor production` | 每 5 分钟 | [Actions](https://github.com/soyaos/developer-portal/actions/workflows/production-monitor.yml) |
 | 请求量、错误率、CPU、执行时长 | Cloudflare Workers Metrics | 实时聚合 | Workers & Pages → `soyaos-developer-portal` → Metrics |
-| 429、5xx、延迟和 token 数 | Workers Logs 结构化事件 | 100% 采样；按当前套餐保留 | Workers & Pages → `soyaos-developer-portal` → Observability |
-| Worker、AI、D1 调用链 | Cloudflare Workers Traces | 100% 采样（当前低流量期） | 同上 → Traces |
+| 429、5xx、延迟和 token 数 | Workers Logs 结构化事件 | 应用主动写入的日志 100% 保留；关闭逐请求调用日志 | Workers & Pages → `soyaos-developer-portal` → Observability |
+| Worker、AI、D1 调用链 | Cloudflare Workers Traces | 5% 采样 | 同上 → Traces |
 | Trace / 用量元数据写入失败 | `soyaos.inference.metadata_write_failed` | 每次失败一条 | 同上 → Logs / Query Builder |
 | Workers AI Neurons 和费用 | Cloudflare Workers AI Usage | 每日检查；故障时立即检查 | AI → Workers AI → Usage |
 
