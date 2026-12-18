@@ -34,7 +34,7 @@ codebase:
 - [Tailwind CSS 4](https://tailwindcss.com) — utility classes with the
   `Soya / stone-ground warmth` theme in `src/styles/globals.css`.
 - shadcn/ui — added per-component as the dashboards land.
-- Node.js 22.23.4 or newer; CI and production builds use Node.js 24.
+- Node.js 26.15.1 (see `.nvmrc`) and npm 12.2.3.
 
 ## Local dev
 
@@ -92,14 +92,14 @@ npm ci
 npm run dev
 ```
 
-构建产物在 `dist/`，包含 Cloudflare Worker 与静态 assets。
+构建产物在 `.cloudflare/output/v1/`，包含 Cloudflare Worker 与静态 assets。
 
 ## Deployment
 
 Production is deployed to **Cloudflare Workers**:
 
 - Build command: `npm run build`.
-- Output directory: `dist/`.
+- Output directory: `.cloudflare/output/v1/`.
 - Custom domains: `developer.soyaos.ai` and `api.soyaos.ai`.
 - Runtime: `@astrojs/cloudflare` on Workers.
 
@@ -111,9 +111,10 @@ Staging uses separate Cloudflare resources:
 - Build and deploy: `npm run deploy:staging`; migrate:
   `npm run d1:migrate:staging`.
 
-The staging build sets `CLOUDFLARE_ENV=staging` so Astro's generated deploy
-configuration keeps the staging Worker name, domains, and bindings. Wrangler
-bindings and vars are intentionally repeated under `env.staging`
+The staging build uses `astro build --mode staging`. The adapter reads
+`cloudflare.config.ts`, which maps the Worker settings in `wrangler.jsonc`
+to Cloudflare Build Output. The staging deploy script publishes that output
+with `cf deploy --prebuilt --mode staging`. Wrangler bindings and vars are intentionally repeated under `env.staging`
 because environment-specific bindings are not inherited. Staging and
 production must never share D1, OAuth credentials, `SESSION_SECRET`, or
 `API_KEY_PEPPER`.
@@ -213,7 +214,8 @@ prints secret values:
 npm run preflight:production:secrets
 ```
 
-Before a release, run the dependency and redacted Git-history scan locally:
+The Git history scan uses Go 1.27.5 to build Gitleaks with the dependencies
+locked in `.github/gitleaks/go.mod`. Run both scans before a release.
 
 ```bash
 npm run security:audit

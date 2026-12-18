@@ -29,4 +29,5 @@ dist/
 
 # Cloudflare local state
 .wrangler/
+.cloudflare/
 worker-configuration.d.ts

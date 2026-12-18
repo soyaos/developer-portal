@@ -3,16 +3,20 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "react",
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     }
   },
+  "contentMappers": [
+    { "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }
+  ],
   "include": [
+    ".astro/types.d.ts",
     "src/**/*",
     "tests/**/*",
     "worker-configuration.d.ts",
     "astro.config.mjs",
+    "cloudflare.config.ts",
     "vitest.config.ts"
   ]
 }

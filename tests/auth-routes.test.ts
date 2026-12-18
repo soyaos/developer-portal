@@ -293,6 +293,25 @@ describe("auth middleware", () => {
     expect(cookies.values.get(LOCALE_COOKIE)).toBe("en");
   });
 
+  it("redirects anonymous dashboard requests to a private login page", async () => {
+    const cookies = new MemoryCookies();
+    const dashboard = await onRequest(
+      routeContext("https://developer.soyaos.ai/dashboard", cookies, ENV),
+      async () => new Response("dashboard"),
+    ) as Response;
+    expect(dashboard.status).toBe(303);
+    expect(dashboard.headers.get("location")).toBe("/login?returnTo=%2Fdashboard");
+    const login = await onRequest(
+      routeContext("https://developer.soyaos.ai/login?returnTo=%2Fdashboard", cookies, ENV),
+      async () => new Response("login"),
+    ) as Response;
+    expect(login.status).toBe(200);
+    for (const response of [dashboard, login]) {
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toContain("noindex");
+    }
+  });
+
   it("protects the live Playground behind GitHub sign-in", async () => {
     const response = (await onRequest(
       routeContext("https://developer.soyaos.ai/playground?example=1", new MemoryCookies(), ENV),

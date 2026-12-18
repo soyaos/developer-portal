@@ -23,18 +23,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
 
+      - name: Pin and verify toolchain
+        run: |
+          npm install --global npm@12.2.3
+          test "$(node -p process.versions.node)" = "$(cat .nvmrc)"
+          test "$(npm --version)" = "12.2.3"
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --strict-peer-deps
 
       - name: Type and content checks
         run: npm run check
@@ -42,14 +48,17 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Production dependency audit
-        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit
+        run: npm audit
+
+      - name: Setup Go for Gitleaks
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .github/gitleaks/go.mod
+          cache-dependency-path: .github/gitleaks/go.sum
 
       - name: Git history secret scan
-        run: >-
-          docker run --rm -v "$PWD:/repo"
-          ghcr.io/gitleaks/gitleaks:v8.30.1
-          git --no-banner --redact /repo
+        run: npm run scan:secrets
 
       - name: Build (Astro)
         run: npm run build
@@ -64,16 +73,22 @@ jobs:
       url: https://developer.soyaos.ai
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
 
+      - name: Pin and verify toolchain
+        run: |
+          npm install --global npm@12.2.3
+          test "$(node -p process.versions.node)" = "$(cat .nvmrc)"
+          test "$(npm --version)" = "12.2.3"
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --strict-peer-deps
 
       - name: Build (Astro)
         run: npm run build
@@ -85,11 +100,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Publish to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
+        run: npx --no-install cf deploy --prebuilt
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify production secret names
         run: npm run preflight:production:secrets
@@ -110,16 +124,22 @@ jobs:
       url: https://developer-staging.soyaos.ai
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
 
+      - name: Pin and verify toolchain
+        run: |
+          npm install --global npm@12.2.3
+          test "$(node -p process.versions.node)" = "$(cat .nvmrc)"
+          test "$(npm --version)" = "12.2.3"
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --strict-peer-deps
 
       - name: Build staging (Astro)
         run: npm run build:staging
@@ -131,8 +151,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Publish staging Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --env staging
+        run: npx --no-install cf deploy --prebuilt --mode staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
