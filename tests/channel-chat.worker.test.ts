@@ -85,7 +85,8 @@ it.each<Platform>(["dingtalk", "feishu", "slack"])("%s authenticates, deduplicat
   const bad = platform === "feishu" ? {...body, header: {...body.header as object, token: "wrong"}} : body;
   expect((await handle(callback(platform, bad, Date.now(), "wrong"))).status).toBe(401);
   if (platform !== "feishu") expect((await handle(callback(platform, body, Date.now() - 360_000))).status).toBe(401);
-  const events = await Promise.all([handle(callback(platform, body)), handle(callback(platform, body))]);
+  const duplicate = platform === "feishu" ? {...body, header: {...body.header as object, event_id: "new-event-id"}} : body;
+  const events = await Promise.all([handle(callback(platform, body)), handle(callback(platform, duplicate))]);
   expect(events.map((event) => event.status)).toEqual([200, 200]);
   await settled();
   expect(dispatch).toHaveBeenCalledOnce();
@@ -150,6 +151,19 @@ it("does not dispatch or forward to an untrusted DingTalk reply URL", async () =
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it("maps a DingTalk direct-message sender without enterprise staff fields", async () => {
+  const {handle, settled, dispatch, fetcher} = await setup("dingtalk");
+  const payload = fixture("dingtalk", "/status");
+  delete payload.senderCorpId;
+  delete payload.senderStaffId;
+
+  expect((await handle(callback("dingtalk", payload))).status).toBe(200);
+  await settled();
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(JSON.parse(dispatch.mock.calls[0][0]).mode).toBe("status");
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
 it("checks current model and Moon grants for the configured project", async () => {
   const {handle, settled, dispatch, fetcher, project, moon} = await setup("slack");
   await db.prepare("UPDATE studio_project_moons SET use_model=0 WHERE project_id=? AND node_id=?").bind(project, moon).run();
@@ -157,12 +171,15 @@ it("checks current model and Moon grants for the configured project", async () =
   await settled();
   expect(dispatch).not.toHaveBeenCalled();
   expect(String(fetcher.mock.calls[0][1].body)).toContain("Access denied");
-  await handle(callback("slack", fixture("slack", "/report", 2)));
+  await handle(callback("slack", fixture("slack", "status", 2)));
   await settled();
-  expect(JSON.parse(dispatch.mock.calls[0][0])).toMatchObject({project, mode: "report"});
+  expect(JSON.parse(dispatch.mock.calls[0][0])).toMatchObject({project, mode: "status", message: "/status"});
+  await handle(callback("slack", fixture("slack", "report", 3)));
+  await settled();
+  expect(JSON.parse(dispatch.mock.calls[1][0])).toMatchObject({project, mode: "report", message: "/report"});
   await db.prepare("DELETE FROM studio_project_moons WHERE project_id=? AND node_id=?").bind(project, moon).run();
-  await handle(callback("slack", fixture("slack", "/report", 3)));
+  await handle(callback("slack", fixture("slack", "report", 4)));
   await settled();
-  expect(dispatch).toHaveBeenCalledOnce();
-  expect(String(fetcher.mock.calls[2][1].body)).toContain("Access denied");
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(String(fetcher.mock.calls[3][1].body)).toContain("Access denied");
 });

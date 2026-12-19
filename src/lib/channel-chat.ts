@@ -22,7 +22,9 @@ async function processMessage(db: D1Database, relay: NonNullable<PortalEnv["MOON
   const project = subject && await findStudioProject(db, subject, binding.project);
   if (!project) return denied;
   const text = message.text.trim();
-  const mode = text === "/status" ? "status" : text === "/report" ? "report" : "ask";
+  // Slack treats a leading slash as a native command instead of a message.im event.
+  const command = binding.platform === "slack" && (text === "status" || text === "report") ? `/${text}` : text;
+  const mode = command === "/status" ? "status" : command === "/report" ? "report" : "ask";
   if (mode === "ask" && text.startsWith("/")) return "This channel supports questions, /status and /report. Use Soya Studio for actions and approvals.";
   const node = await findStudioChatMoon(db, project, binding.moon);
   if (!node) return denied;
@@ -41,7 +43,7 @@ async function processMessage(db: D1Database, relay: NonNullable<PortalEnv["MOON
     if (mode === "ask" && !await reserveStudioModelRequest(db, project.workspaceId, now, "chat")) {
       return "The workspace daily Chat quota has been reached.";
     }
-    const payload = studioChatPayload(project, binding.agent, mode, text, history);
+    const payload = studioChatPayload(project, binding.agent, mode, command, history);
     const response = await relay.getByName(node.id).dispatchAgentChat(payload, project.legacyOwner ? undefined : project.id, 18_000);
     let answer = "";
     try {
