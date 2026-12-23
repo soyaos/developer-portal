@@ -5,7 +5,7 @@
 ## 配置项目绑定
 
 1. 在 Studio 确认测试项目授权了在线的 Moon，目标 Agent 已发布。需要自然语言问答时，为该项目启用此 Moon 的模型访问。为测试账号授予项目成员资格。
-2. 在 Cloudflare 的 **staging Worker** 新增 `STUDIO_CHAT_BINDINGS` 类型为 Secret。值为 JSON 对象，以随机 UUID 为键，每个测试应用使用独立的 UUID。一条 Slack 绑定示例如下，值全部需要替换。
+2. 在 Cloudflare 的 **SoyaOS Worker** 新增 `STUDIO_CHAT_BINDINGS` 类型为 Secret。值为 JSON 对象，以随机 UUID 为键，每个测试应用使用独立的 UUID。一条 Slack 绑定示例如下，值全部需要替换。
 
    ```json
    {
@@ -23,7 +23,7 @@
    }
    ```
 
-3. 将测试应用的事件 URL 设为 `https://developer-staging.soyaos.ai/moon/v1/channels/<绑定 UUID>`。保持每个 UUID 对应同一个项目、应用和机器人。更新账号映射时核对平台用户 ID 和其 GitHub 数字 ID。删除映射或撤销 Studio 项目访问都可以取消授权。
+3. 将测试应用的事件 URL 设为 `https://developer.soyaos.ai/moon/v1/channels/<绑定 UUID>`。保持每个 UUID 对应同一个项目、应用和机器人。更新账号映射时核对平台用户 ID 和其 GitHub 数字 ID。删除映射或撤销 Studio 项目访问都可以取消授权。
 
 | 平台 | 事件与权限 | `tenant`、`app` 和凭据 | `members` 的键 |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@
 
 普通 Worker 测试使用本地 D1、模拟 Moon 响应和模拟平台接口，覆盖三套认证、重复回调、线程和账号隔离、回复及权限拒绝。可运行 `npm run test:worker -- tests/channel-chat.worker.test.ts`。
 
-真实回环使用获授权的测试应用和脱敏 Agent。先发送一条包含验收编号的问题，再发送钉钉或飞书的 `/status`，或 Slack 的 `status`，确认回复在对应私聊或线程。用未映射账号在钉钉或飞书发送 `/report`，或在 Slack 发送 `report`，应只收到权限提示。验收记录保存渠道、测试时间、脱敏验收编号和结果。
+真实回环使用获授权的测试应用和脱敏 Agent。先发送一条包含验收编号的问题，再发送钉钉或飞书的 `/status`，或 Slack 的 `status`，确认回复在对应私聊或线程。仅在另有授权的对照账号时，用未映射账号在钉钉或飞书发送 `/report`，或在 Slack 发送 `report`，应只收到权限提示。仅授权本人私聊时，未映射账号和群聊只用普通测试覆盖，单独标注为模拟结果。验收记录保存渠道、测试时间、脱敏验收编号和结果。
 
 回调确认后在后台回复。相同事件 24 小时内只尝试处理一次，避免平台重试导致重复回复。回复失败时可发送一条新消息重试。历史仅保留最近两轮且最多 24 小时，过期记录由后续已认证回调清理。完整结果可在 Studio 取得。飞书和钉钉的单聊默认沿用私聊会话，Slack 按线程保留上下文。
 

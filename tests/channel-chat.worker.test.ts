@@ -15,7 +15,7 @@ type Platform = "dingtalk" | "feishu" | "slack";
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function setup(platform: Platform, options: {encryptKey?: string; app?: string; robotCode?: string} = {}) {
+async function setup(platform: Platform, options: {encryptKey?: string; app?: string; robotCode?: string; members?: Record<string, string>} = {}) {
   const workspace = crypto.randomUUID();
   const project = crypto.randomUUID();
   const moon = crypto.randomUUID();
@@ -104,6 +104,28 @@ it.each<Platform>(["dingtalk", "feishu", "slack"])("%s authenticates, deduplicat
   expect(JSON.parse(dispatch.mock.calls[1][0]).history).toEqual([
     {role: "user", content: "你好"}, {role: "assistant", content: "授权回复"},
   ]);
+});
+
+it.each<Platform>(["dingtalk", "feishu", "slack"])("%s denies unmapped private reports once and ignores groups", async (platform) => {
+  const {handle, settled, dispatch, fetcher} = await setup(platform, {members: {other: subject}});
+  const report = platform === "slack" ? "report" : "/report";
+  const body = fixture(platform, report);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await handle(callback(platform, body))).status).toBe(200);
+    await settled();
+  }
+  expect(fetcher).toHaveBeenCalledTimes(platform === "feishu" ? 2 : 1);
+  expect(String(fetcher.mock.calls.at(-1)![1].body)).toContain("Access denied");
+
+  fetcher.mockClear();
+  const group = fixture(platform, report, 2);
+  if (platform === "dingtalk") group.conversationType = "2";
+  if (platform === "feishu") Object.assign((group.event as {message: object}).message, {chat_type: "group"});
+  if (platform === "slack") Object.assign(group.event as object, {channel_type: "channel"});
+  expect((await handle(callback(platform, group))).status).toBe(200);
+  await settled();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
 it("isolates separate threads and senders and denies revoked project access and mutation commands", async () => {
