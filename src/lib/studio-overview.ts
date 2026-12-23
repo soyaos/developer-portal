@@ -8,6 +8,7 @@ export type StudioOverviewNode = {
   lastSeenAt: number | null;
   inventoryAt: number | null;
   deployments: StudioDeployment[];
+  projectIds?: string[];
 };
 export type StudioEvent = {
   id: string;
@@ -27,7 +28,7 @@ export type StudioOverview = {
   updatedAt: number;
   projectIds?: string[];
 };
-type NodeRow = { id: string; label: string; last_seen_at: number | null; studio_inventory_at: number | null };
+type NodeRow = { id: string; label: string; last_seen_at: number | null; studio_inventory_at: number | null; projects?: string };
 type DeploymentRow = StudioDeployment & { node_id: string };
 type EventRow = StudioEvent & { seq: number };
 
@@ -64,7 +65,8 @@ export async function readStudioOverview(
     FROM studio_events e ${eventScope}`;
   const [nodeRows, deploymentRows, eventRows] = await db.batch<unknown>([
     scopes
-      ? db.prepare(`${allowed} SELECT id,label,last_seen_at,MAX(inventory_at) AS studio_inventory_at
+      ? db.prepare(`${allowed} SELECT id,label,last_seen_at,MAX(inventory_at) AS studio_inventory_at,
+          json_group_array(DISTINCT projectId) AS projects
           FROM visible GROUP BY id,label,last_seen_at ORDER BY label,id`).bind(allowedJSON)
       : db.prepare(`SELECT id, label, last_seen_at,
           ${projectId ? "(SELECT inventory_at FROM studio_project_moons WHERE project_id=? AND node_id=n.id)" : "studio_inventory_at"}
@@ -95,7 +97,7 @@ export async function readStudioOverview(
     next = Math.max(next, seq);
     events.push(event);
   }
-  const nodes = (nodeRows.results as NodeRow[]).map(({ id, label, last_seen_at: lastSeenAt, studio_inventory_at: inventoryAt }) => {
+  const nodes = (nodeRows.results as NodeRow[]).map(({ id, label, last_seen_at: lastSeenAt, studio_inventory_at: inventoryAt, projects }) => {
     const online = lastSeenAt !== null && lastSeenAt > now - moonHeartbeatTimeout;
     if (!online && lastSeenAt !== null) {
       // Project the missed heartbeat before the next pull can persist it.
@@ -104,7 +106,10 @@ export async function readStudioOverview(
         created_at: lastSeenAt + moonHeartbeatTimeout, agent: null, detail: null, projected: true,
       });
     }
-    return {id, label, online, lastSeenAt, inventoryAt, deployments: deployments.get(id) ?? []};
+    return {
+      id, label, online, lastSeenAt, inventoryAt, deployments: deployments.get(id) ?? [],
+      ...(projects ? {projectIds: JSON.parse(projects)} : {}),
+    };
   });
   return {
     nodes, events, cursor: next, hasMore: eventRows.results.length > pageSize, updatedAt: now,

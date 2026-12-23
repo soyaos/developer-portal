@@ -14,6 +14,7 @@ export default function StudioOverview({locale, projectId}: {locale: Locale; pro
   const [events, setEvents] = useState<StudioEvent[]>([]);
   const [frozen, setFrozen] = useState<StudioEvent[] | null>(null);
   const [unread, setUnread] = useState(0);
+  const unreadByScope = useRef(new Map<string, {node_id: string; projectId?: string; count: number}>());
   const [motion, setMotion] = useState(true);
   const [pulse, setPulse] = useState<StudioEvent>();
   const [selection, setSelection] = useState<{kind: "planet" | "moon" | "comet"; id?: string}>({kind: "planet"});
@@ -48,28 +49,43 @@ export default function StudioOverview({locale, projectId}: {locale: Locale; pro
           method: "POST", headers: {"Content-Type": "application/json"},
           body: JSON.stringify({cursor}), signal: timeout.signal,
         });
+        if (stopped) return;
+        if ([401, 403, 404].includes(response.status)) {
+          cursor = null;
+          recent = [];
+          projectedOffline.clear();
+          unreadByScope.current.clear();
+          setSnapshot(undefined);
+          setEvents([]);
+          setFrozen(following.current ? null : []);
+          setUnread(0);
+          setPulse(undefined);
+        }
         if (!response.ok) throw new Error("Overview unavailable");
         const result: Snapshot = await response.json();
         if (stopped) return;
-        const currentNodes = new Set(result.nodes.map(({id}) => id));
+        const currentNodes = new Map(result.nodes.map((node) => [node.id, node]));
+        // A Moon can remain visible through another project after a grant is revoked.
+        const visible = ({node_id, projectId}: Pick<StudioEvent, "node_id" | "projectId">) =>
+          currentNodes.has(node_id) && (!projectId || currentNodes.get(node_id)?.projectIds?.includes(projectId));
         for (const [id, nodeId] of projectedOffline) {
           if (!currentNodes.has(nodeId)) projectedOffline.delete(id);
         }
-        const authorized = recent.filter((event) => currentNodes.has(event.node_id) &&
-          (!event.projectId || result.projectIds?.includes(event.projectId)));
-        const known = new Set(authorized.map(({id}) => id));
-        const incoming = result.events.filter((event) => !known.has(event.id) && !projectedOffline.has(event.id));
+        const merged = new Map(recent.filter(visible).map((event) => [event.id, event]));
+        const incoming: StudioEvent[] = [];
         for (const event of result.events) {
+          if (!visible(event)) continue;
+          if (cursor !== null && !merged.has(event.id) && !projectedOffline.has(event.id)) incoming.push(event);
+          merged.set(event.id, event);
           if (event.projected) projectedOffline.set(event.id, event.node_id);
           else projectedOffline.delete(event.id);
         }
-        const merged = new Map([...authorized, ...result.events].map((event) => [event.id, event]));
         const nextEvents = [...merged.values()].sort((a, b) => b.created_at - a.created_at).slice(0, eventLimit);
         if (nextEvents.length !== recent.length || nextEvents.some((event, index) => event.id !== recent[index]?.id)) {
           setEvents(nextEvents);
         }
         recent = nextEvents;
-        if (cursor !== null && incoming.length) {
+        if (incoming.length) {
           const latest = [...incoming].sort((a, b) => b.created_at - a.created_at)[0];
           // Catch-up history stays in the feed without replaying stale animations.
           if (latest.created_at >= result.updatedAt - 16_000) {
@@ -77,7 +93,16 @@ export default function StudioOverview({locale, projectId}: {locale: Locale; pro
             clearTimeout(pulseTimer);
             pulseTimer = setTimeout(() => setPulse(undefined), 1400);
           }
-          if (!following.current) setUnread((count) => count + incoming.length);
+        }
+        if (!following.current) {
+          setFrozen((list) => list?.filter(visible) ?? null);
+          const counts = unreadByScope.current;
+          for (const [key, scope] of counts) if (!visible(scope)) counts.delete(key);
+          for (const {node_id, projectId} of incoming) {
+            const key = node_id + "/" + projectId;
+            counts.set(key, {node_id, projectId, count: (counts.get(key)?.count ?? 0) + 1});
+          }
+          setUnread([...counts.values()].reduce((sum, scope) => sum + scope.count, 0));
         }
         cursor = result.cursor;
         hasMore = result.hasMore;
@@ -137,6 +162,7 @@ export default function StudioOverview({locale, projectId}: {locale: Locale; pro
 
   function toggleFollow() {
     following.current = !following.current;
+    unreadByScope.current.clear();
     setFrozen(following.current ? null : events);
     setUnread(0);
     if (following.current && feed.current) feed.current.scrollTop = 0;
@@ -192,6 +218,7 @@ export default function StudioOverview({locale, projectId}: {locale: Locale; pro
               <button type="button" className="runtime-node runtime-planet-node"
                 aria-pressed={selectedKind === "planet"} onClick={() => setSelection({kind: "planet"})}>
                 <strong>Cloud Planet</strong>
+                {snapshot && <span>{text.onlineMoons} · {online} / {nodes.length}</span>}
                 <span className="runtime-status" data-state={disconnected ? "offline" : snapshot ? "online" : "unknown"}>
                   {disconnected ? text.unavailable : snapshot ? text.connected : text.loading}
                 </span>

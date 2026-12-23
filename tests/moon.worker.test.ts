@@ -280,6 +280,12 @@ it("keeps members, publications and runtime events scoped when two projects shar
 
   const oldPoll = post("pull", {}, owner, token);
   expect((await inProject("command", {id, action: "list"}, first.id, other)).status).toBe(426);
+  expect(ownerAggregate.nodes.find((node) => node.id === id)?.projectIds?.sort()).toEqual([first.id, second.id].sort());
+  expect((await inProject("project-moon", {id, granted: false}, second.id)).status).toBe(204);
+  const after = await (await post("overview-all", {}, owner)).json() as StudioOverview;
+  expect(after.projectIds).toContain(second.id);
+  expect(after.nodes.find((node) => node.id === id)).toMatchObject({projectIds: [first.id], deployments: []});
+  expect(after.events.some((event) => event.projectId === second.id && event.node_id === id)).toBe(false);
   await inProject("revoke", {id});
   expect((await oldPoll).status).toBe(204);
 });
