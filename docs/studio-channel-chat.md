@@ -27,7 +27,7 @@
 
 | 平台 | 事件与权限 | `tenant`、`app` 和凭据 | `members` 的键 |
 | --- | --- | --- | --- |
-| 钉钉 | 企业内部机器人，HTTP 接收，应用可供测试成员使用 | 企业 Corp ID、回调中的加密 `chatbotUserId`、`secret` 为 AppSecret | 附有本企业 `senderCorpId` 及 `senderStaffId` 时使用 `senderStaffId`。普通私聊只有加密发送者 ID 时使用 `sender:<senderId>` |
+| 钉钉 | 企业内部机器人，HTTP 接收，应用可供测试成员使用 | `tenant` 为企业 Corp ID，`secret` 为 AppSecret。机器人身份二选一，配置 `robotCode` 使用后台的 RobotCode，或配置 `app` 使用回调中的加密 `chatbotUserId`。仅匹配所选字段 | 附有本企业 `senderCorpId` 及 `senderStaffId` 时使用 `senderStaffId`。普通私聊只有加密发送者 ID 时使用 `sender:<senderId>` |
 | 飞书 | 自建应用启用机器人，选择 HTTP 回调并订阅 `im.message.receive_v1`，授予 `im:message.p2p_msg:readonly` 和 `im:message:send_as_bot` | Tenant Key、App ID、`secret` 为 Verification Token、`token` 为 App Secret。若启用加密，提供 `encryptKey` | `open_id` |
 | Slack | 启用 App Home 的 Messages Tab 并允许用户发送消息，订阅 `message.im`，授予 `im:history`、`chat:write`。私聊输入普通文本 `status` 或 `report` | Team ID、App ID、`secret` 为 Signing Secret、`token` 为 Bot User OAuth Token | Slack 用户 ID |
 

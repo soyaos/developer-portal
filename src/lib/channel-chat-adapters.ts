@@ -9,6 +9,7 @@ type Binding = {
   agent: string;
   tenant: string;
   app: string;
+  byRobotCode: boolean;
   secret: string;
   token?: string;
   encryptKey?: string;
@@ -44,12 +45,14 @@ export function channelChatBinding(config: string | undefined, id: string): Bind
   const moon = string(value.moon);
   const agent = string(value.agent);
   const tenant = string(value.tenant);
-  const app = string(value.app);
+  const byRobotCode = value.robotCode !== undefined;
+  const app = string(byRobotCode ? value.robotCode : value.app);
   const secret = string(value.secret, 4096);
   const token = string(value.token, 4096);
   const encryptKey = string(value.encryptKey, 4096);
   if (!platform || !uuid.test(project) || !uuid.test(moon) || !studioAgentName.test(agent) ||
       !tenant || !app || !secret || (platform !== "dingtalk" && !token) ||
+      (byRobotCode && (platform !== "dingtalk" || value.app !== undefined)) ||
       (value.encryptKey !== undefined && (platform !== "feishu" || !encryptKey))) {
     throw new Error("Invalid channel Chat binding");
   }
@@ -58,7 +61,7 @@ export function channelChatBinding(config: string | undefined, id: string): Bind
     if (typeof subject !== "string" || !/^github:\d+$/.test(subject)) throw new Error("Invalid channel Chat member");
     members[sender] = subject;
   }
-  return {platform, project, moon, agent, tenant, app, secret, token, encryptKey, members};
+  return {platform, project, moon, agent, tenant, app, byRobotCode, secret, token, encryptKey, members};
 }
 
 function equal(expected: string, actual: unknown): boolean {
@@ -135,7 +138,8 @@ async function dingtalk(binding: Binding, headers: Headers, raw: Uint8Array<Arra
   const signature = new Uint8Array(await sign(binding.secret, encoder.encode(`${timestamp}\n${binding.secret}`)));
   if (!equal(btoa(String.fromCharCode(...signature)), headers.get("sign"))) return null;
   const body = object(JSON.parse(new TextDecoder().decode(raw)));
-  if (body.chatbotUserId !== binding.app ||
+  const identity = binding.byRobotCode ? body.robotCode : body.chatbotUserId;
+  if (identity !== binding.app ||
       (body.chatbotCorpId !== undefined && body.chatbotCorpId !== binding.tenant) ||
       (body.senderCorpId !== undefined && body.senderCorpId !== binding.tenant)) return null;
   if ((body.conversationType !== "1" && body.conversationType !== 1) || body.msgtype !== "text") return ignored;

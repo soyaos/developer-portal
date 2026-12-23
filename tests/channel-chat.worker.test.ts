@@ -15,7 +15,7 @@ type Platform = "dingtalk" | "feishu" | "slack";
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function setup(platform: Platform, options: {encryptKey?: string} = {}) {
+async function setup(platform: Platform, options: {encryptKey?: string; app?: string; robotCode?: string} = {}) {
   const workspace = crypto.randomUUID();
   const project = crypto.randomUUID();
   const moon = crypto.randomUUID();
@@ -140,6 +140,34 @@ it("accepts an encrypted Feishu callback and rejects an invalid signature", asyn
   expect((await handle(callback("feishu", body, Date.now(), encryptKey, encryptKey))).status).toBe(200);
   await settled();
   expect(JSON.parse(dispatch.mock.calls[0][0]).mode).toBe("status");
+});
+
+it("checks only the configured DingTalk identity and keeps signature, tenant and member checks", async () => {
+  const robotCode = "ding-test";
+  const {handle, settled, dispatch, fetcher} = await setup("dingtalk", {app: undefined, robotCode});
+  const payload = {...fixture("dingtalk", "/status"), robotCode};
+  for (const change of [{robotCode: undefined, chatbotUserId: robotCode}, {robotCode: "other"},
+    {chatbotCorpId: "other"}, {senderCorpId: "other"}]) {
+    expect((await handle(callback("dingtalk", {...payload, ...change}))).status).toBe(401);
+  }
+  expect((await handle(callback("dingtalk", payload, Date.now(), "wrong"))).status).toBe(401);
+  expect((await handle(callback("dingtalk", {...payload, senderStaffId: "other", msgId: "unknown"}))).status).toBe(200);
+  await settled();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(String(fetcher.mock.calls[0][1].body)).toContain("Access denied");
+  expect((await handle(callback("dingtalk", payload))).status).toBe(200);
+  await settled();
+  expect(dispatch).toHaveBeenCalledOnce();
+
+  const legacy = await setup("dingtalk");
+  expect((await legacy.handle(callback("dingtalk", {...payload, chatbotUserId: "other", robotCode: app}))).status).toBe(401);
+});
+
+it("rejects ambiguous or non-DingTalk robotCode bindings", async () => {
+  for (const platform of ["dingtalk", "slack", "feishu"] as const) {
+    const {handle} = await setup(platform, {app: platform === "dingtalk" ? app : undefined, robotCode: "ding-test"});
+    expect((await handle(callback(platform, fixture(platform, "test")))).status).toBe(503);
+  }
 });
 
 it("does not dispatch or forward to an untrusted DingTalk reply URL", async () => {
