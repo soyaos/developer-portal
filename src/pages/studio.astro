@@ -15,7 +15,7 @@ const text = locale === "zh-hant" ? {
   prompt: "系統提示詞", test: "測試輸入", save: "儲存草稿", preview: "試跑",
   publish: "發佈至 Moon", select: "選擇目標 Moon", online: "在線", offline: "離線", pending: "等待配對",
   saved: "草稿已儲存", deployed: "Agent 已發佈", failed: "請求失敗", loaded: "草稿已載入，儲存後會同步至工作區。",
-  importFile: "匯入 .spk", importInfo: "支援單提示詞 SoyaPack v0 Agent。", loadMoon: "讀取 Moon 草稿",
+  importFile: "匯入提示詞 Agent .spk", importInfo: "只支援單提示詞 SoyaPack v0 Agent。含 Go 原始碼的套件，請到「對話建立」頁籤，用表單裡的「匯入原始碼 .spk」。", loadMoon: "讀取 Moon 草稿",
   addNode: "新增自託管節點", name: "節點名稱", add: "取得配對碼", refresh: "重新整理節點",
   pairing: "在待連結節點的本機 Studio 輸入配對碼。配對碼十分鐘內有效。",
   guide: "Mac mini 安裝指南", local: "開啟本機 Studio", revoke: "解除連結",
@@ -35,7 +35,7 @@ const text = locale === "zh-hant" ? {
   prompt: "系统提示词", test: "测试输入", save: "保存草稿", preview: "试跑",
   publish: "发布到 Moon", select: "选择目标 Moon", online: "在线", offline: "离线", pending: "待配对",
   saved: "草稿已保存", deployed: "Agent 已发布", failed: "请求失败", loaded: "草稿已载入，保存后会同步到工作区。",
-  importFile: "导入 .spk", importInfo: "支持单提示词 SoyaPack v0 Agent。", loadMoon: "读取 Moon 草稿",
+  importFile: "导入提示词 Agent .spk", importInfo: "只支持单提示词 SoyaPack v0 Agent。带 Go 源码的包，请到「对话创作」页签，用表单里的「导入源码 .spk」。", loadMoon: "读取 Moon 草稿",
   addNode: "添加自托管节点", name: "节点名称", add: "获取配对码", refresh: "刷新节点",
   pairing: "在待绑定节点的本机 Studio 输入配对码。配对码十分钟内有效。",
   guide: "Mac mini 安装指南", local: "打开本机 Studio", revoke: "解除绑定",
@@ -55,7 +55,7 @@ const text = locale === "zh-hant" ? {
   prompt: "System prompt", test: "Test message", save: "Save draft", preview: "Run preview",
   publish: "Publish to Moon", select: "Choose target Moon", online: "Online", offline: "Offline", pending: "Awaiting pairing",
   saved: "Draft saved", deployed: "Agent published", failed: "Request failed", loaded: "Draft loaded. Save it to add it to your workspace.",
-  importFile: "Import .spk", importInfo: "Supports single-prompt SoyaPack v0 agents.", loadMoon: "Load Moon drafts",
+  importFile: "Import prompt Agent .spk", importInfo: "Supports single-prompt SoyaPack v0 agents only. For a pack with Go source, use “Import source .spk” in the form on the Create by conversation tab.", loadMoon: "Load Moon drafts",
   addNode: "Add a self-hosted node", name: "Node name", add: "Generate pairing code", refresh: "Refresh nodes",
   pairing: "Enter this code in the local Studio on the node you want to connect. It expires in ten minutes.",
   guide: "Mac mini setup guide", local: "Open local Studio", revoke: "Disconnect",
@@ -237,10 +237,7 @@ const examples = studioExamples[locale];
         <section data-studio-panel="agents" aria-labelledby="studio-agents-heading" hidden>
           <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 id="studio-agents-heading" class={panelHeading}>{text.agents}</h2>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="studio-import-action" class={button}>{text.importFile}</button>
-              <button type="button" id="studio-new-source" class={primary}>{text.new}</button>
-            </div>
+            <button type="button" id="studio-new-source" class={primary}>{text.new}</button>
           </div>
           <nav aria-label={text.agents} class="mb-5 flex flex-wrap gap-2 border-b border-soya-ink/15 pb-2">
             {agentViews.map(({ id, label }) => (

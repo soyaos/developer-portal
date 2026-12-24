@@ -1,5 +1,8 @@
 import { parse } from "yaml";
 import { exportStudioArchive, readStudioArchive } from "./studio-pack";
+import {
+  clockTime, compareDigest, describeSourceFiles, failureText, fill, sha256Bytes, SourcePackError,
+} from "./studio-source-review";
 
 type Released = {digest: string; previous?: string};
 type Review = {
@@ -9,11 +12,20 @@ type Review = {
 type SourceFiles = Record<string, string>;
 type SourceRequest = (operation: string, body: unknown) => Promise<Response>;
 type MoonChoice = {id: string; label: string; online: boolean};
+type OriginKind = "import" | "generate" | "follow-up" | "review" | "revision";
+type Origin = {kind: OriginKind; name: string; at: Date; asShown: string};
+type Tone = "ok" | "error" | "plain";
 
 const utf8 = new TextEncoder();
 const decoder = new TextDecoder("utf-8", {fatal: true});
 const maxArchive = 320 << 10;
 const productionProfile = "trusted-moon-v1";
+
+const originCopy: Record<OriginKind, string> = {
+  import: "originImported", generate: "originGenerated", "follow-up": "originRevised",
+  review: "originReviewed", revision: "originRevision",
+};
+const toneClass: Record<Tone, string> = {ok: "text-emerald-800", error: "text-red-700", plain: ""};
 
 function encodeBase64(bytes: Uint8Array) {
   let binary = "";
@@ -75,14 +87,21 @@ export async function readProductionSourceDraft(response: Response) {
 }
 
 async function unpack(bytes: Uint8Array<ArrayBuffer>) {
-  const archived = await readStudioArchive(bytes, 4 << 20);
-  const files = Object.fromEntries([...archived].map(([path, content]) => [path, decoder.decode(content)]));
-  const manifest = parse(files["soyapack.yaml"] ?? "", {maxAliasCount: 0});
-  const profile = manifest?.source?.profile;
-  if (manifest?.kind !== "Agent" || (profile !== "offline-v1" && profile !== productionProfile) || typeof manifest.name !== "string") {
-    throw new Error("Choose a source SoyaPack.");
+  let files: SourceFiles;
+  let manifest: {kind?: unknown; name?: unknown; source?: {profile?: unknown}};
+  try {
+    const archived = await readStudioArchive(bytes, 4 << 20);
+    files = Object.fromEntries([...archived].map(([path, content]) => [path, decoder.decode(content)]));
+    manifest = parse(files["soyapack.yaml"] ?? "", {maxAliasCount: 0});
+  } catch {
+    throw new SourcePackError("broken");
   }
-  return {name: manifest.name as string, profile, files};
+  const profile = manifest?.source?.profile;
+  if (manifest?.kind !== "Agent" || (profile !== "offline-v1" && profile !== productionProfile) ||
+      typeof manifest.name !== "string") {
+    throw new SourcePackError("notSource");
+  }
+  return {name: manifest.name, profile, files};
 }
 
 async function sign(files: SourceFiles, keyFile: File): Promise<Uint8Array<ArrayBuffer>> {
@@ -132,13 +151,26 @@ export function bindStudioSource(request: SourceRequest) {
   const reviewPanel = element("studio-source-review");
   const publish = element<HTMLButtonElement>("studio-source-publish");
   const rollback = element<HTMLButtonElement>("studio-source-rollback");
+  const importStatus = element("studio-source-import-status");
+  const originLine = element("studio-source-origin");
+  const fileRows = element("studio-source-file-rows");
+  const expectedDigest = element<HTMLInputElement>("studio-source-expected");
+  const expectedStatus = element("studio-source-expected-status");
+  const exported = element("studio-source-exported");
+  const exportStatus = element("studio-source-export-status");
+  const exportDigest = element("studio-source-export-digest");
+  const followUpHint = element("studio-source-followup-hint");
   const copy = JSON.parse(form.dataset.copy ?? "{}") as Record<string, string>;
+  const buttonClass = form.dataset.buttonClass ?? "";
+  const primaryClass = form.dataset.primaryClass ?? "";
   let files: SourceFiles | null = null;
   let draftAgent = "";
   let imported: Uint8Array<ArrayBuffer> | null = null;
   let reviewed: Review | null = null;
   let owner = false;
   let choseProfile = false;
+  let origin: Origin | null = null;
+  let fileRender = 0;
   const locationState = new URLSearchParams(location.search);
   const linkedMoon = locationState.get("moon");
   const linkedAgent = locationState.get("source");
@@ -146,6 +178,25 @@ export function bindStudioSource(request: SourceRequest) {
   let openedReview = false;
   const api = async <T>(targetBody: object, body: object) =>
     (await request("source-operation", {...targetBody, ...body})).json<T>();
+
+  function say(place: HTMLElement, tone: Tone, text: string) {
+    place.textContent = text;
+    place.className = `text-sm ${toneClass[tone]}`;
+    place.hidden = false;
+  }
+
+  function quiet(place: HTMLElement) {
+    place.textContent = "";
+    place.hidden = true;
+  }
+
+  function problem(error: unknown) {
+    if (error instanceof SourcePackError) return failureText(error, {
+      tooLarge: copy.importTooLarge, broken: copy.importBroken, notSource: copy.importNotSource,
+      notOwner: copy.importNotOwner, unknown: copy.importUnknown,
+    });
+    return error instanceof Error ? error.message : copy.unavailable;
+  }
 
   function resetReview() {
     reviewed = null;
@@ -163,9 +214,18 @@ export function bindStudioSource(request: SourceRequest) {
     const continuing = Boolean(draftAgent) && draftAgent === agent.value.trim();
     conversation.hidden = !production || !continuing || !conversation.childElementCount;
     generate.textContent = production ? (continuing ? copy.followUp : copy.send) : copy.generate;
+    generate.className = `${production ? buttonClass : primaryClass} justify-self-end`;
+    followUpHint.hidden = !production || !continuing;
   }
 
-  function setFiles(name: string, content: SourceFiles) {
+  function shownFiles(): SourceFiles | null {
+    if (!files) return null;
+    const shown: SourceFiles = {...files, "soyapack.yaml": manifest.value};
+    if (files["main.go"] || go.value) shown["main.go"] = go.value;
+    return shown;
+  }
+
+  function setFiles(name: string, content: SourceFiles, kind: OriginKind, originName = "") {
     files = content;
     draftAgent = name;
     agent.value = name;
@@ -173,8 +233,59 @@ export function bindStudioSource(request: SourceRequest) {
     profile.value = parse(manifest.value, {maxAliasCount: 0})?.source?.profile ?? "offline-v1";
     renderProfile();
     go.value = files["main.go"] ?? "";
+    origin = {kind, name: originName, at: new Date(), asShown: JSON.stringify(shownFiles())};
+    exported.hidden = true;
+    exportStatus.textContent = "";
+    exportDigest.textContent = "";
     element("studio-source-files").hidden = false;
     resetReview();
+    void renderFiles();
+  }
+
+  function cell(text: string, classes: string) {
+    const place = document.createElement("td");
+    place.className = `py-1 pr-4 ${classes}`;
+    place.textContent = text;
+    return place;
+  }
+
+  function renderExpected(actual?: string) {
+    if (!actual) {
+      expectedDigest.disabled = true;
+      quiet(expectedStatus);
+      return;
+    }
+    expectedDigest.disabled = false;
+    const verdict = compareDigest(expectedDigest.value, actual);
+    if (verdict.kind === "empty") quiet(expectedStatus);
+    else if (verdict.kind === "match") say(expectedStatus, "ok", copy.expectedMatch);
+    else if (verdict.kind === "prefix") say(expectedStatus, "ok", fill(copy.expectedPrefix, {digits: verdict.digits}));
+    else if (verdict.kind === "invalid") say(expectedStatus, "error", copy.expectedInvalid);
+    else say(expectedStatus, "error", fill(copy.expectedMismatch, {digest: actual}));
+  }
+
+  // Says where the files came from and what each holds. A later render wins, so a slow digest of
+  // text that has since been replaced never reaches the form.
+  async function renderFiles() {
+    const render = ++fileRender;
+    const shown = shownFiles();
+    const source = origin;
+    if (!shown || !source) return;
+    const views = await describeSourceFiles(shown);
+    if (render !== fileRender) return;
+    const changed = JSON.stringify(shown) !== source.asShown;
+    originLine.textContent =
+      fill(copy[originCopy[source.kind]] ?? "", {name: source.name, time: clockTime(source.at)}) +
+      (changed ? copy.originEdited : "");
+    fileRows.replaceChildren(...views.map((view) => {
+      const row = document.createElement("tr");
+      for (const [text, classes] of [
+        [view.name, "font-mono"], [String(view.lines), "text-right tabular-nums"],
+        [String(view.bytes), "text-right tabular-nums"], [view.sha256, "font-mono text-xs break-all"],
+      ]) row.appendChild(cell(text, classes));
+      return row;
+    }));
+    renderExpected(views.find((view) => view.name === "main.go")?.sha256);
   }
 
   function addDraftTurn(message: string, previous: boolean) {
@@ -247,41 +358,66 @@ export function bindStudioSource(request: SourceRequest) {
     status.textContent = result.passed ? copy.passed : copy.failed;
   }
 
+  let picked: FileList | null = null;
+  // A file control reports a change only when the choice differs from the one it holds.
+  archive.addEventListener("click", () => {
+    const transfer = new DataTransfer();
+    for (const file of archive.files ?? []) transfer.items.add(file);
+    picked = archive.files?.length ? transfer.files : null;
+    archive.value = "";
+  });
+  // A picker closed without a choice leaves the control naming the file the form holds.
+  archive.addEventListener("cancel", () => {
+    archive.files = picked;
+  });
+
   archive.addEventListener("change", () => {
     const file = archive.files?.[0];
     if (!file) return;
     controls.disabled = true;
+    say(importStatus, "plain", fill(copy.importReading, {name: file.name}));
     void (async () => {
       try {
-        if (file.size > maxArchive) throw new Error(copy.missing);
+        if (file.size > maxArchive) throw new SourcePackError("tooLarge");
         const bytes = new Uint8Array(await file.arrayBuffer());
         const result = await unpack(bytes);
-        if (result.profile === productionProfile && !owner) throw new Error(copy.unavailable);
+        if (result.profile === productionProfile && !owner) throw new SourcePackError("notOwner");
         conversation.replaceChildren();
         imported = result.profile === productionProfile && !result.files["source.sig"] ? null : bytes;
-        setFiles(result.name, result.files);
+        setFiles(result.name, result.files, "import", file.name);
         status.textContent = "";
+        say(importStatus, "ok", fill(copy.importDone, {name: file.name, count: Object.keys(result.files).length}));
       } catch (error) {
-        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+        say(importStatus, "error", problem(error));
+        importStatus.scrollIntoView({block: "nearest"});
       } finally {
-        archive.value = "";
         controls.disabled = false;
       }
     })();
   });
 
   form.addEventListener("input", (event) => {
-    if (event.target === manifest || event.target === go) imported = null;
+    if (event.target === manifest || event.target === go) {
+      imported = null;
+      exported.hidden = true;
+      void renderFiles();
+    }
+    if (event.target === expectedDigest) void renderFiles();
     if (event.target !== archive) resetReview();
   });
   function clearDraft() {
     files = null;
     draftAgent = "";
     imported = null;
+    origin = null;
     conversation.replaceChildren();
     manifest.value = "";
     go.value = "";
+    expectedDigest.value = "";
+    archive.value = "";
     element("studio-source-files").hidden = true;
+    exported.hidden = true;
+    quiet(importStatus);
     resetReview();
     renderProfile();
   }
@@ -309,7 +445,10 @@ export function bindStudioSource(request: SourceRequest) {
       if (!owner || !["generate", "production-export"].includes(mode)) return;
       data.at = "";
       data.zone = "";
-      if (mode === "generate" && previous) data.previousSource = previous;
+      if (mode === "generate" && previous) {
+        if (!window.confirm(copy.followUpConfirm)) return;
+        data.previousSource = previous;
+      }
     }
     const targetBody = {id: target.value, agent: agent.value.trim()};
     controls.disabled = true;
@@ -325,7 +464,7 @@ export function bindStudioSource(request: SourceRequest) {
           const content = previous && files
             ? {...files, "soyapack.yaml": manifest.value, "main.go": result.files["main.go"]}
             : result.files;
-          setFiles(result.name, content);
+          setFiles(result.name, content, previous ? "follow-up" : "generate");
           if (production) addDraftTurn(String(data.instruction), Boolean(previous));
         } else if (mode === "export") {
           downloadPack(targetBody.agent, await packageCandidate());
@@ -334,6 +473,11 @@ export function bindStudioSource(request: SourceRequest) {
           delete candidate["source.sig"];
           const bytes = new Uint8Array(await new Response(exportStudioArchive(candidate)).arrayBuffer());
           downloadPack(targetBody.agent, bytes);
+          say(exportStatus, "ok", fill(copy.exported, {
+            name: targetBody.agent + ".spk", bytes: bytes.length, count: Object.keys(candidate).length,
+          }));
+          exportDigest.textContent = fill(copy.exportedDigest, {digest: await sha256Bytes(bytes)});
+          exported.hidden = false;
         } else if (mode === "download") {
           const {pack} = await api<{pack: string}>(targetBody, {mode});
           downloadPack(targetBody.agent, decodeBase64(pack));
@@ -355,7 +499,7 @@ export function bindStudioSource(request: SourceRequest) {
           status.textContent = copy.rolledBack + " · " + release.digest;
         }
       } catch (error) {
-        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+        status.textContent = problem(error);
       } finally {
         if (status.textContent === copy.waiting) status.textContent = "";
         controls.disabled = false;
@@ -385,14 +529,14 @@ export function bindStudioSource(request: SourceRequest) {
     void (async () => {
       try {
         const result = await api<Review>(targetBody, {mode: "review", digest: linkedDigest});
-        const archive = await api<{pack: string}>(targetBody, {mode: "download", digest: linkedDigest});
-        const bytes = decodeBase64(archive.pack);
+        const linked = await api<{pack: string}>(targetBody, {mode: "download", digest: linkedDigest});
+        const bytes = decodeBase64(linked.pack);
         const unpacked = await unpack(bytes);
         imported = bytes;
-        setFiles(unpacked.name, unpacked.files);
+        setFiles(unpacked.name, unpacked.files, "review");
         await showReview(targetBody, result, bytes);
       } catch (error) {
-        status.textContent = error instanceof Error ? error.message : copy.unavailable;
+        status.textContent = problem(error);
       } finally {
         controls.disabled = false;
       }
@@ -403,7 +547,7 @@ export function bindStudioSource(request: SourceRequest) {
     imported = null;
     const section = element("studio-source");
     target.value = moon;
-    setFiles(draft.name, draft.files);
+    setFiles(draft.name, draft.files, "revision");
     appendText(copy.diagnostics, JSON.stringify(draft.diagnostics, null, 2));
     section.scrollIntoView({block: "start"});
   }

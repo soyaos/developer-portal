@@ -7,6 +7,27 @@ and this site adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Studio: the source Agent form answers a source pack import under the import
+  control, in the language of the interface, and names the file it imported.
+  The control keeps naming the file it read, so the same pack can be chosen
+  again.
+- Studio: the source Agent form says where its files came from, lists each
+  file with its line count, byte size and SHA-256, and checks a pasted digest
+  of `main.go` against what the form holds.
+- Studio: "Download SoyaPack" reports the downloaded file with its size and
+  SHA-256.
+- Studio: a follow-up on a production draft asks before the model replaces the
+  current source, and its button no longer uses the primary style.
+- Studio: the single-prompt agent importer on "Drafts and imports" is labelled
+  for prompt agents and points source packs to the source Agent form.
+
+### Removed
+
+- Studio: the "Import .spk" button in the Agent panel header, which led to the
+  single-prompt importer from every Agent tab.
+
 ## [0.2.0] — 2026-08-20
 
 ### Added

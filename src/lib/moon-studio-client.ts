@@ -568,10 +568,6 @@ for (const button of examplePicker.querySelectorAll<HTMLButtonElement>("button")
     if (example && !working) loadExample(example);
   });
 }
-element("studio-import-action").addEventListener("click", () => {
-  location.hash = "agents-drafts";
-  element<HTMLInputElement>("studio-import").click();
-});
 element("studio-new-source").addEventListener("click", () => {
   if (!sourceAuthor.startDraft()) return;
   location.hash = "agents";

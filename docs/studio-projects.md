@@ -80,6 +80,16 @@ connection files and schedule there, then run the no-delivery preflight.
 Studio installs the schedule paused. Keep production secrets out of the
 authoring form.
 
+To load a source pack that was reviewed elsewhere, use **Import source
+.spk** in the same form. The model is not called. The control keeps naming
+the file it read, and the form says where its files came from and lists each
+file with its line count, byte size and
+SHA-256. Paste the digest of `main.go` that was noted during review and the
+form says whether it holds that version. **Download SoyaPack** reports the
+downloaded file with its size and SHA-256. A follow-up on a production draft
+asks first, because the model replaces the current source. **Import prompt
+Agent .spk** on **Drafts and imports** accepts single-prompt agents only.
+
 Open **Agent → Source Agent**, choose an authorized Moon and describe the
 program, or import a signed source SoyaPack. Review the generated Go program
 and manifest, add an independent sample and expected output, then run the
